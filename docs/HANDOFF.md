@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-18, after the 0.2 and 0.3 files were written (not yet committed).
+Last updated: 2026-12-18, after 0.2 and 0.3 were committed (`a9c31a3`, `8efe244`).
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -50,23 +50,20 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 
 | Task | State |
 | --- | --- |
-| 0.1 Attribution off, memory saved | Done (2026-12-18). The `.claude/settings.local.json` and `.gitignore` files exist; there are no commits yet. |
-| 0.2 Layout | Grilled 2026-12-18. Files are in place and waiting for Keith's review before commit 1. |
-| 0.3 `go.mod` and `doc.go` | Files are in place; vet and build pass. Waiting for Keith's review before commit 2. |
+| 0.1 Attribution off, memory saved | Done (2026-12-18). `.claude/settings.local.json` is local and gitignored. |
+| 0.2 Layout | Done (2026-12-18), commit `a9c31a3`. Keith reviewed the walkthrough and chose to skip the explain-back for this scaffolding. |
+| 0.3 `go.mod` and `doc.go` | Done (2026-12-18), commit `8efe244`. Vet and build pass. |
 | 0.4 `scripts/check.sh` | Not started |
 | 0.5 Contract harness in `contract/` | Not started |
 | 0.6 webhook.site URL | Not started. Needs Keith's OK, because it's an external action. |
-| 0.7 Live webhook signature check | Not started. Needs Keith's test keys and webhook secret, set as environment variables, never pasted into chat. |
+| 0.7 Live webhook signature check | Not started. Needs the webhook secret: **tell Keith when we reach it** (see "Open items"). |
 | Sections 1 to 7 | Not started |
 
 ## Next step
 
-Keith reviews and explains back the uncommitted 0.2 and 0.3 files. Then make two commits on `main`, with no attribution:
-
-1. `chore: add project docs and layout`: `.gitattributes`, `.gitignore`, `CLAUDE.md`, `LICENSE`, `README.md`, `api/`, `docs/`.
-2. `chore: init go module`: `go.mod` and `doc.go`.
-
-After that, grill task 0.4 (`scripts/check.sh`). The tool-install question (staticcheck, govulncheck, golangci-lint) belongs in that grilling.
+Grill task 0.4 (`scripts/check.sh`) with Keith. Settle there:
+- Whether to install staticcheck, govulncheck and golangci-lint v2 (pinned versions, advisories checked first).
+- Whether `check.sh` loads `.env` when the file exists.
 
 Settled in the 0.2 grilling:
 - MIT licence.
@@ -80,9 +77,15 @@ Settled in the 0.2 grilling:
 ## Open items waiting on Keith
 
 - Permission to `go install` pinned versions of staticcheck, govulncheck and golangci-lint v2. Check advisories first, as his global CLAUDE.md requires.
-- Permission to create the webhook.site URL.
-- Payonify test keys and the webhook secret, exported as `PAYONIFY_TEST_PK`, `PAYONIFY_TEST_SK` and `PAYONIFY_WEBHOOK_SECRET`. Never write them to a file that git tracks, and never ask for them in chat.
+- Permission to create the webhook.site URL (0.6).
+- **Webhook secret: remind Keith when we reach 0.6.** Payonify issues the `whsec_…` secret, not webhook.site. The order is: we create the webhook.site URL, Keith sets it on his Payonify **test** project in the dashboard, Payonify gives him the secret, and he fills in `PAYONIFY_WEBHOOK_SECRET` in `.env`. Until a webhook URL is set, every API call returns 422 `invalid_webhook` (SPEC.md, cross-cutting rules).
+
+## Secrets
+
+- Keys live in `.env` at the repo root: gitignored, mode `600`, created 2026-12-18 with empty `PAYONIFY_TEST_PK`, `PAYONIFY_TEST_SK` and `PAYONIFY_WEBHOOK_SECRET` lines. Keith fills it in by hand.
+- Claude never reads, prints or edits a filled-in `.env`, and never asks for keys in chat. Load it with `set -a && source .env && set +a`.
+- The webhook.site token also goes in `.env` at 0.6. Ask Keith to add that line himself, or to close the file first.
 
 ## Prompt for a fresh session
 
-> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: grill task 0.2 with me using the mattpocock-skills:grilling skill before writing any brief or code.
+> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: grill task 0.4 with me using the mattpocock-skills:grilling skill before writing any brief or code.
