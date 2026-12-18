@@ -84,7 +84,7 @@ Unknown codes still decode; they just come without a hint.
 5. **Green**: the subagent writes the smallest code that passes. Aim for about 150 lines of production code per task or fewer.
 6. **Review**: Opus reviews the diff against the brief, using `mattpocock-skills:code-review`, and runs `scripts/check.sh` itself rather than trusting the subagent's report.
 7. **Scrutinise**: walk the diff with Keith. For each test, ask "which line breaks if I delete it?"
-8. **Explain-back**: Keith says what it does in his own words. If he can't, we stop and fix the code or the explanation.
+8. **Explain-back**: Keith says what it does in his own words. If he can't, we stop and fix the code or the explanation. This is for SDK code, so Keith can show he understands the design being built. Tooling and scaffolding tasks (Section 0) skip it: Opus walks him through them, and Keith decides when to commit.
 9. **Commit**: one commit per task, conventional message, no Claude trailer.
 10. **Handoff**: update `docs/HANDOFF.md`. Keith clears context often, so this file must be enough on its own for a fresh session to carry on.
 

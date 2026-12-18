@@ -13,7 +13,7 @@ Module `github.com/keithgang/payonify-go`, package `payonify`. Pre-release v0.
 
 ## Hard rules
 
-- The Go floor is `go 1.26.0`. Don't use any API added in Go 1.27, such as `encoding/json/v2` or the `uuid` package. The local toolchain is newer, and `go vet` (stdversion) catches it.
+- The Go floor is `go 1.26.0`. Don't use any API added in Go 1.27, such as `encoding/json/v2` or the `uuid` package. The local toolchain is newer, and `go vet` (stdversion) catches it. `scripts/check.sh` runs everything on Go 1.26.12 through `GOTOOLCHAIN`, so a bare `go test` in the shell (Go 1.27.3) is not the check that counts.
 - The root module uses the standard library only: no `require` lines. Test-only third-party code lives in the nested `contract/` module.
 - Money is always `int64` minor units. Never use floats.
 - Write the types by hand; don't generate them from the YAML.
@@ -42,11 +42,8 @@ docs/           PLAN, HANDOFF, SPEC, tasks/
 ## Commands
 
 ```
-go vet ./...
-go test ./...
+scripts/check.sh
 ```
-
-`scripts/check.sh` replaces these once task 0.4 lands.
 
 ## json/v2
 
