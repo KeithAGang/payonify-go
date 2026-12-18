@@ -1,0 +1,8 @@
+# secrets and local config: never commit
+.env
+.env.*
+.claude/settings.local.json
+
+# build and test output
+coverage.out
+*.test

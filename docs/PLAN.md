@@ -1,0 +1,202 @@
+# payonify-go: build plan
+
+## Context
+
+Keith wants a Go SDK for the Payonify payments API: 24 endpoints and 13 signed webhook events, specified in `docs/SPEC.md` and `api/openapi.yaml`. Real money moves through it, so no hope-coding.
+
+We go one section at a time. Each section breaks into small tasks. Every task is tested heavily, follows December 2026 Go practice, and is understood by Keith before we move on. When this plan was written (17 Dec 2026), the repo held only an untracked `.agent/` folder and no commits. Task 0.2 moved its contents into the current layout.
+
+**Decisions made (17 Dec 2026)**
+
+| Topic | Decision |
+| --- | --- |
+| Module | `github.com/keithgang/payonify-go`, package `payonify` |
+| Go floor | `go 1.26` until about May 2027. `encoding/json` v1 for now; move to json/v2 when the floor goes to 1.27. All encoding and decoding goes through one file (`internal/wire` or `json.go`) so that move stays small. |
+| Runtime deps | None (the root `go.mod` has no `require` lines) |
+| Test deps | Root module: stdlib only (`testing`, `httptest`, `testing/synctest`, fuzzing, `errors.AsType`). The YAML contract test lives in a nested module `contract/` (own `go.mod`, with a `replace ../`) that may use a YAML parser and `go-cmp`. |
+| HTTP | Accept a small `Doer` interface (`Do(*http.Request) (*http.Response, error)`). `*http.Client` already satisfies it. The 30 s timeout applies per attempt, through `context.WithTimeout`, not `http.Client.Timeout`. |
+| Webhook receiver | webhook.site now. Keith watches it in the browser and Claude reads it with `curl` via its JSON API. Section 3 adds our own receiver behind a cloudflared tunnel. |
+| Attribution | No `Co-Authored-By: Claude` on commits and no "Generated with Claude Code" on PRs |
+| Errors | As clear as rustc diagnostics. Each failure category has its own type, so callers branch on types, never on strings. See "Error design" below. |
+
+## Error design (applies to every section)
+
+**What every error tells you.** Every error the SDK returns answers six questions:
+
+| Question | Example |
+| --- | --- |
+| Which call failed | `Charges.Create` |
+| What went wrong | the API code, or the rule that failed |
+| Where | a param dot path matching the server's `param`, e.g. `shipping.address.country` |
+| Expected vs got | `expected 1..100, got 250` |
+| What to do about it | a hint |
+| How to trace it | `doc_url`, `x-request-id`, HTTP status, which attempt out of how many |
+
+**Error types.** Each failure category has its own type, the way a Rust enum has variants:
+
+| Type | When | Notes |
+| --- | --- | --- |
+| `*ConfigError` | `New` / options are wrong (missing key, bad prefix, test/live mismatch, bad base URL) | Shows only the key's prefix (`sk_live_…`), never the key |
+| `*ValidationError` | client-side check failed, request **never sent** | `Op, Param, Rule, Got, Hint`. Several failures are reported together (`Unwrap() []error`, like rustc listing every error at once), not just the first one |
+| `*Error` | API returned non-2xx | `Op, Method, Path, HTTPStatus, Type, Code, Message, Param, DocURL, RequestID, Attempts`, plus a `Hint` looked up from the code |
+| `*TransportError` | network failure or timeout after all retries | Says how many attempts ran. Tells apart three cases: the 30 s per-attempt timeout, the caller's ctx being cancelled, and a connection error. Wraps the cause, so `errors.Is(err, context.DeadlineExceeded)` works |
+| `*DecodeError` | 2xx response, but the body doesn't match our struct (shape drift) | Field path, expected type, a truncated snippet of the body, and the request ID |
+| Sentinels | `ErrBrokenCursor` (section 6) and `webhook.ErrSignatureMismatch` / `ErrTimestampTooOld` / `ErrMalformedHeader` (section 3) | Wrapped with context, so `errors.Is` still matches |
+
+**Two levels of detail.**
+- `Error()` is one line, following Go conventions (lowercase, no trailing period):
+  ```
+  payonify: Charges.Create: 422 parameter_invalid at amount: must be at least 1
+  ```
+- `%+v` (a custom `fmt.Formatter`) prints the full rustc-style block:
+  ```
+  payonify: Charges.Create failed: invalid_request_error (422 parameter_invalid)
+    --> param: amount
+     = expected: integer ≥ 1 (minor units)
+     = got: 0
+     = help: amounts are minor units; 100 means $1.00
+     = docs: https://docs.payonify.com/errors
+     = request id: req_abc123 (attempt 1 of 3)
+  ```
+- `LogValue()` (`slog.LogValuer`) gives the same fields as structured attributes, with secrets redacted.
+
+**Hint table.** `hints.go` maps each known error code to an actionable hint. Examples:
+- `invalid_webhook`: "the project has no webhook endpoint, and Payonify refuses every request until one is set in the dashboard"
+- `ip_not_allowed`: "this server's IP isn't on the project's allowlist"
+- `relay_payout_not_allowed`: "Relay projects pay out with Transfers, not Payouts"
+
+Unknown codes still decode; they just come without a hint.
+
+**How we test errors.**
+- **Golden files.** Every error message is a golden file (`testdata/errors/*.golden`, refreshed with `-update`), so the wording is reviewed in diffs like code.
+- **Code coverage check.** A contract test checks that every error code in the YAML and SPEC has a const and either a hint or an explicit "no hint".
+- **No-leak check.** A test runs every error path with a known secret key and webhook secret, and fails if either appears in `Error()`, `%+v` or `LogValue()`.
+- **Type checks.** Every error type is checked with `errors.AsType` and `errors.Is` through `%w` wrapping.
+
+## How every task runs (the working agreement)
+
+**Who does what.** The main session (Opus) orchestrates: it grills, writes the brief, reviews, and talks to Keith. A Sonnet subagent writes the tests and the code. Use the Agent tool with `subagent_type: general-purpose` and `model: sonnet`, one fresh agent per task. The pstack `poteto-agent` needs the `poteto-mode` skill, which isn't installed, so don't use it.
+
+1. **Grill**: Opus and Keith stress-test the task with the `mattpocock-skills:grilling` skill. The task doesn't start until the open questions are answered.
+2. **Explain**: what the task does and why, in plain English, in under 10 lines.
+3. **Brief**: Opus writes `docs/tasks/NN-name.md` (see "Task brief format" below). Keith approves the test list in it *before* any code.
+4. **Red**: the Sonnet subagent writes the tests and runs them, showing they fail for the right reason. It follows `mattpocock-skills:tdd`.
+5. **Green**: the subagent writes the smallest code that passes. Aim for about 150 lines of production code per task or fewer.
+6. **Review**: Opus reviews the diff against the brief, using `mattpocock-skills:code-review`, and runs `scripts/check.sh` itself rather than trusting the subagent's report.
+7. **Scrutinise**: walk the diff with Keith. For each test, ask "which line breaks if I delete it?"
+8. **Explain-back**: Keith says what it does in his own words. If he can't, we stop and fix the code or the explanation.
+9. **Commit**: one commit per task, conventional message, no Claude trailer.
+10. **Handoff**: update `docs/HANDOFF.md`. Keith clears context often, so this file must be enough on its own for a fresh session to carry on.
+
+**Task brief format** (`docs/tasks/NN-name.md`). The subagent sees only this brief and the files it names, not the chat, so the brief must stand alone:
+- **Goal**: one paragraph.
+- **Files**: which files to create or change, and which existing files to read first.
+- **Decisions already made**: answers from the grilling. The subagent doesn't revisit them.
+- **Test list**: the approved test names and cases.
+- **Done when**: the exact commands that must pass.
+- **Out of scope**: what the subagent must not touch.
+- **Report back**: the files changed, the test output, and anything left unclear. The subagent never commits.
+
+Nothing gets built that no section asks for. Open behaviour questions go into SPEC.md's Open questions list; we don't guess.
+
+## Section 0: Bootstrap and guardrails (first)
+
+- **0.1 Attribution.** DONE 2026-12-18.
+  - Save a feedback memory: no Co-Authored-By and no PR footer, because Keith asked.
+  - Set Claude Code `attribution` (commit and PR) to empty with the `update-config` skill, scoped to this project.
+- **0.2 Layout.**
+  - Move `.agent/api/openapi.yaml` to `api/openapi.yaml`.
+  - Move `.agent/SPEC.md` to `docs/SPEC.md`.
+  - Move `.agent/CLAUDE.md` to `./CLAUDE.md` and update it: Go 1.26, module path, the nested contract module, the json/v2 migration note, the no-attribution rule.
+  - Add `.gitignore` (`.env`, `coverage.out`, `*.test`) and `doc.go` (package comment).
+  - Ask Keith which licence he wants.
+- **0.3 Module.** `go mod init github.com/keithgang/payonify-go`, then set `go 1.26`. `go vet`'s `stdversion` check catches any 1.27-only API, which matters because the local toolchain is 1.27.3.
+- **0.4 `scripts/check.sh`.** Runs, in order:
+  - `gofmt -l`
+  - `go vet ./...`
+  - `go test -race -shuffle=on -count=1 -coverprofile=coverage.out ./...`
+  - the same in `contract/`
+  - `go mod tidy -diff`
+  
+  staticcheck, govulncheck and golangci-lint v2 aren't installed. Ask before `go install`ing pinned versions.
+- **0.5 Contract harness** (`contract/`).
+  - Before adding the YAML parser (`go.yaml.in/yaml/v3`, the maintained fork) or `go-cmp`, check them with OSV, govulncheck or GHSA and report what turns up.
+  - Write a helper `checkSchema(t, "Charge", payonify.Charge{})`. It resolves `$ref`s, walks every property, and checks that a matching `json` tag exists (exact case, since v1 matching is case-insensitive). It also reports struct fields that the schema doesn't have.
+  - Each later section adds one line per schema.
+- **0.6 webhook.site** (external action: confirm before doing it).
+  - Create a token through its API.
+  - Check the free tier's limits: how long it keeps requests and how many, and whether the API needs a key.
+  - Keith sets the URL on his Payonify **test** project.
+  - The token UUID goes in a gitignored `.env`.
+- **0.7 Live sanity check** (test keys only; Keith runs the curl).
+  - Create one EcoCash test charge (`771111111`) and capture the delivery.
+  - Use webhook.site's raw `content` field. The signature is over the raw bytes, so re-encoded JSON will fail.
+  - With `PAYONIFY_WEBHOOK_SECRET` from the env, a throwaway scratchpad script confirms that `t` is in nanoseconds and that the signature covers `t + "." + rawBody`.
+  - Record the result in the SPEC. Secrets never go in chat, commits or the plan.
+
+## Section 1: Transport, errors, shared types (detailed)
+
+- **1.1 `types.go`**
+  - **`Currency`**: typed string; `CurrencyUSD`, `CurrencyZWG`; unknown values decode fine.
+  - **`Amount{Value int64; Currency}`**: response side only.
+  - **`Bool`**: accepts `"true"`, `true`, `"false"`, `false`; `null` decodes to false. Anything else (`"yes"`, `1`) is an error.
+  - **`Metadata`**: a string map with `validate()` (5 keys at most).
+  - **`Timestamp`**: Unix seconds to `time.Time`.
+  - **`Date`**: a filter date formatted `YYYY-MM-DD` in `time.FixedZone("CAT", 2h)`, so there's no tzdata dependency.
+  - **Tests**: table tests; fuzz `Bool` and `Timestamp` unmarshalling (never panics, round-trips); the day boundary at 21:59 vs 22:00 UTC.
+- **1.2 Errors**, split into three sub-tasks, each with its own red/green (see "Error design"):
+  - **a. `error.go`**: the five error types and their one-line `Error()`.
+    - `ErrorType` and `ErrorCode` are open-set typed strings with consts.
+    - Helpers: `IsCode`, `IsNotFound` (`resource_missing` or `not_found`), `IsInvalidParam` (`parameter_invalid` or `invalid_param`).
+    - A non-JSON error body (an HTML 502 from a proxy) still becomes an `*Error`, with the status and a truncated snippet.
+  - **b. `errfmt.go`**: the rustc-style `%+v` formatter and `LogValue()`, with golden-file tests and the no-leak test.
+  - **c. `hints.go`**: the code-to-hint table and the contract check that every code is covered.
+  - **Tests**: `errors.AsType` and `errors.Is` through `%w`; a contract line for the `Error` schema.
+- **1.3 `client.go`**
+  - **`New(pk, sk string, opts ...Option) (*Client, error)`**: requires both keys with valid prefixes, and rejects a test/live mismatch.
+    - Every failure is a `*ConfigError` with a golden message, e.g. "publishable key is a test key (pk_test_…) but secret key is a live key (sk_live_…); both must come from the same mode".
+  - **Options**: `WithBaseURL`, `WithHTTPClient(Doer)`, `WithMaxRetries`, `WithAttemptTimeout`, `WithUserAgent`.
+  - **Tests**: the client's `String()` and `%+v` output never contain the secret key.
+- **1.4 `transport.go`**, split into four sub-tasks, each with its own red/green:
+  - **a. Request building**:
+    - the base URL plus path, the query string, the JSON body;
+    - `SetBasicAuth`, `Content-Type`, `Accept`, `User-Agent: payonify-go/<v> <runtime.Version()>`;
+    - one `Idempotency-Key` per POST: a UUIDv4 from `crypto/rand` with the RFC 9562 version and variant bits, which a test checks. A per-call `WithIdempotencyKey` RequestOption overrides it.
+  - **b. Responses**:
+    - any 2xx decodes into `out`; `LastResponse{StatusCode, Header, RequestID}` is recorded;
+    - a non-2xx becomes an `*Error`;
+    - bodies are capped at 10 MB with `LimitReader` and always drained and closed (a test uses a body that tracks `Close`).
+  - **c. Retries**:
+    - Default 2 retries.
+    - Retry on network errors, 429, 500, 502, 503 and 504; never on any other 4xx, including the 403 account gates.
+    - Honour `Retry-After` (with a cap). Otherwise back off 1 s, 2 s, 4 s with full jitter.
+    - The same idempotency key and replayed body go out on every attempt, and a cancelled `ctx` stops the wait.
+    - **Tests**: run inside `synctest.Test` with an in-memory scripted fake `Doer`, so fake time makes them instant and deterministic. Real sockets don't count as durably blocked; confirm that with `go doc testing/synctest`. Wire-format tests use `httptest.Server`.
+  - **d. Path IDs**: `pathID(prefix, id)` rejects an empty ID or a wrong prefix, then applies `url.PathEscape`. Section 5 reuses it for the `Transfers.Get("balance")` guard.
+- **1.5 `list.go` (types only)**
+  - **`ListParams`**: First, After, Last, Before; page size 1 to 100; `first` and `last` are mutually exclusive; `after` needs `first` and `before` needs `last`.
+  - **Response types**: `Paging` and `List[T]`. The `All()` iterator waits until section 6.
+- **1.6 `example_test.go`**: runnable godoc examples for `New` and for error handling, which double as executable documentation.
+- **Exit**:
+  - `check.sh` passes.
+  - Coverage is reviewed line by line rather than chased as a number.
+  - Keith's explain-back for each file.
+
+## Sections 2 to 7 (detailed when we reach each one)
+
+2. **Charges**: create, confirm, cancel, get, list; the provider helpers and `LocalNumber`; an integration suite behind a `//go:build integration` tag that refuses `*_live_` keys.
+3. **`webhook` package**: `ConstructEvent`, the nanosecond `t`, tolerance tested with synctest, fuzzing the header parser, deduplication guidance, and our own receiver behind cloudflared.
+4. **Refunds and checkout sessions**: includes the 2 s read-after-create 404 retry.
+5. **Payouts, transfers (with balance) and reversals**: includes the reversal exactly-one-of check and the `balance` path guard.
+6. **`All()` iterators** (`iter.Seq2`): includes the `ErrBrokenCursor` guard.
+7. **`payonifytest`**: test numbers and a fake server for SDK users' own tests.
+
+## Verification (each section)
+
+- `scripts/check.sh` passes: gofmt, vet (including stdversion), `-race -shuffle=on` tests, the contract module, `go mod tidy -diff`.
+- The contract test covers every schema the section touched.
+- Every new error path in the section has a golden message, is in the no-leak test, and has a hint or an explicit "no hint".
+- Fuzz targets run for 30 s or more locally (`go test -fuzz=. -fuzztime=30s`) before the section closes.
+- Live check against the test project where the section has a live behaviour, with the webhook seen on webhook.site.
+- Keith's explain-back is done and the SPEC's Open questions are updated.
+- Later, once a GitHub remote exists: offer to add the repo to the weekly CVE routine, and add CI for Go 1.26 and 1.27.

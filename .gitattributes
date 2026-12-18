@@ -1,0 +1,3 @@
+# Store and check out every text file with LF endings, on every OS.
+# Golden-file tests compare bytes, so a stray CR would break them.
+* text=auto eol=lf

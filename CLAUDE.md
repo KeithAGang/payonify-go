@@ -1,0 +1,53 @@
+# payonify-go
+
+Go SDK for the Payonify payments API (Zimbabwe: EcoCash, OneMoney, InnBucks, O'mari, cards).
+Module `github.com/keithgang/payonify-go`, package `payonify`. Pre-release v0.
+
+## Read first
+
+1. `docs/HANDOFF.md`: current state and the next step. Update it after every task.
+2. `docs/PLAN.md`: decisions, error design, the per-task workflow, the task brief format, Sections 0 to 7.
+3. `docs/SPEC.md`: endpoints, cross-cutting rules, webhooks, SDK design, open questions.
+4. `api/openapi.yaml`: Payonify's OpenAPI 3.1 spec (v1.0.0), the source of truth for field names, types and
+   enums. Where it disagrees with SPEC.md, the YAML wins. Provenance is in `api/README.md`.
+
+## Hard rules
+
+- The Go floor is `go 1.26.0`. Don't use any API added in Go 1.27, such as `encoding/json/v2` or the `uuid` package. The local toolchain is newer, and `go vet` (stdversion) catches it.
+- The root module uses the standard library only: no `require` lines. Test-only third-party code lives in the nested `contract/` module.
+- Money is always `int64` minor units. Never use floats.
+- Write the types by hand; don't generate them from the YAML.
+- Errors follow the rustc-style design in `docs/PLAN.md`: typed errors, golden-tested messages, and secrets never in any output.
+- No Claude attribution on commits or PRs.
+- Never commit keys, webhook secrets, or `.env`. Live tests use only `pk_test_`/`sk_test_` keys and refuse `*_live_`.
+- Ask Keith before any external action (creating webhook URLs, network calls with keys) and before installing tools.
+
+## Workflow
+
+Opus orchestrates. For each task: grill it with Keith, write a brief in `docs/tasks/`, and have a Sonnet subagent do the test-first work. Opus then reviews the result, Keith explains it back, and only then is it committed and `docs/HANDOFF.md` updated. Details are in `docs/PLAN.md`, under "How every task runs".
+
+## Layout (planned)
+
+```
+client.go transport.go error.go types.go list.go   core (Section 1)
+charge.go checkout.go refund.go                     resources (Sections 2, 4)
+payout.go transfer.go reversal.go                   resources (Section 5)
+webhook/        signature verification, typed events (Section 3)
+payonifytest/   test numbers, fake server for SDK users (Section 7)
+contract/       nested module: OpenAPI contract tests (own go.mod)
+api/            openapi.yaml and its provenance
+docs/           PLAN, HANDOFF, SPEC, tasks/
+```
+
+## Commands
+
+```
+go vet ./...
+go test ./...
+```
+
+`scripts/check.sh` replaces these once task 0.4 lands.
+
+## json/v2
+
+Use `encoding/json` v1 for now. Move to `encoding/json/v2` when the floor goes to Go 1.27 (around May 2027). Keep every encode and decode behind one file, so that move stays small.
