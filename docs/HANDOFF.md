@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-18, after 0.2 and 0.3 were committed (`a9c31a3`, `8efe244`).
+Last updated: 2026-12-18, after 0.4 was committed (`7602eef`).
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -22,7 +22,7 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 
 - The main session (Opus) orchestrates. It grills each task with Keith (`mattpocock-skills:grilling`), writes a brief in `docs/tasks/NN-name.md`, and hands it to a fresh Sonnet subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet`).
 - The subagent writes failing tests first, then the code. It never commits.
-- Opus reviews the diff and runs the checks itself. Then Keith walks the diff and explains it back.
+- Opus reviews the diff and runs `scripts/check.sh` itself. Then Keith walks the diff and, for SDK code, explains it back. The explain-back is there to show Keith understands the SDK design. Tooling and scaffolding (Section 0) skip it, and Keith says when to commit.
 - Only then: commit with no Claude attribution, and update this file.
 - Keep tasks small: one test-first cycle and about 150 lines of production code at most.
 
@@ -38,12 +38,16 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | Errors | rustc-level clarity, with five error types: `ConfigError`, `ValidationError`, `Error`, `TransportError`, `DecodeError`. See "Error design" in `docs/PLAN.md`. |
 | Webhook receiver | webhook.site for now; our own receiver behind cloudflared in Section 3 |
 | Attribution | None on commits or PRs. `.claude/settings.local.json` enforces it. |
+| The gate | `scripts/check.sh`, on Go 1.26.12 through `GOTOOLCHAIN`. Steps: version check, gofmt (the 1.26 copy), vet, staticcheck, `go test -race -shuffle=on` plus a coverage total (no threshold), `go mod tidy -diff`, govulncheck. It stops at the first failure, never reads `.env`, and has no skip paths: offline means it fails. |
+| Lint tools | staticcheck `v0.8.2` and govulncheck `v1.11.0`, run with `go run pkg@version` (no install, no `tools.mod`). No golangci-lint, no govm. Before bumping a version, check OSV. |
 
-## Environment facts (checked 2026-12-17)
+## Environment facts (checked 2026-12-18)
 
-- The local toolchain is Go 1.27.3. `encoding/json/v2` and the standard `uuid` package exist only from Go 1.27, so they must not be used while the floor is 1.26. `go vet`'s stdversion check catches this.
+- The local toolchain is Go 1.27.3 in `/usr/local/go`. `check.sh` switches to Go 1.26.12, which is cached in the module cache. A bare `go test` in the shell still runs 1.27.3. `encoding/json/v2` and the standard `uuid` package exist only from Go 1.27, and under 1.26.12 they fail to compile.
+- `GOPATH=~/go_workspace` is set through `go env -w` (`~/.config/go/env`), so Keith's shell and Claude's share one module cache. Keith's own tools are listed with versions in `~/go_workspace/tools-2026-12-18.txt`.
+- OSV on 2026-12-18 listed no advisories for Go 1.26.12, staticcheck v0.8.2, govulncheck v1.11.0 or their dependencies. Go 1.26.0 has 53, so keep the patch version current.
 - From Go 1.26 we can use `errors.AsType` and `new(expr)`. From 1.25 we can use `testing/synctest`.
-- staticcheck, govulncheck and golangci-lint are not installed. Ask Keith before installing any of them.
+- `check.sh` needs the network on every run: `go run pkg@version` asks the module proxy, and govulncheck fetches `vuln.go.dev`. The first run takes about 45 s, later runs about 3 s.
 - There is no GitHub remote yet. Once there is one, offer to add the repo to Keith's weekly CVE routine.
 
 ## Status
@@ -53,7 +57,7 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 0.1 Attribution off, memory saved | Done (2026-12-18). `.claude/settings.local.json` is local and gitignored. |
 | 0.2 Layout | Done (2026-12-18), commit `a9c31a3`. Keith reviewed the walkthrough and chose to skip the explain-back for this scaffolding. |
 | 0.3 `go.mod` and `doc.go` | Done (2026-12-18), commit `8efe244`. Vet and build pass. |
-| 0.4 `scripts/check.sh` | Not started |
+| 0.4 `scripts/check.sh` | Done (2026-12-18), commit `7602eef`. Brief: `docs/tasks/0.4-check-sh.md`. All 12 planted-fault cases behaved as listed. Case 9 (offline) used a variant: the module proxy was served from the local cache and only `vuln.go.dev` was blocked, because blocking all HTTPS fails earlier, at staticcheck. |
 | 0.5 Contract harness in `contract/` | Not started |
 | 0.6 webhook.site URL | Not started. Needs Keith's OK, because it's an external action. |
 | 0.7 Live webhook signature check | Not started. Needs the webhook secret: **tell Keith when we reach it** (see "Open items"). |
@@ -61,9 +65,7 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 
 ## Next step
 
-Grill task 0.4 (`scripts/check.sh`) with Keith. Settle there:
-- Whether to install staticcheck, govulncheck and golangci-lint v2 (pinned versions, advisories checked first).
-- Whether `check.sh` loads `.env` when the file exists.
+Grill task 0.5, the contract harness in `contract/`, with Keith. It is the first task that adds third-party code: a YAML parser (`go.yaml.in/yaml/v3`) and `go-cmp`, in the nested module only. Check advisories (OSV) before adding them. 0.5 must also add a required `contract/` step to `scripts/check.sh`, run on the same Go 1.26.12.
 
 Settled in the 0.2 grilling:
 - MIT licence.
@@ -76,7 +78,6 @@ Settled in the 0.2 grilling:
 
 ## Open items waiting on Keith
 
-- Permission to `go install` pinned versions of staticcheck, govulncheck and golangci-lint v2. Check advisories first, as his global CLAUDE.md requires.
 - Permission to create the webhook.site URL (0.6).
 - **Webhook secret: remind Keith when we reach 0.6.** Payonify issues the `whsec_…` secret, not webhook.site. The order is: we create the webhook.site URL, Keith sets it on his Payonify **test** project in the dashboard, Payonify gives him the secret, and he fills in `PAYONIFY_WEBHOOK_SECRET` in `.env`. Until a webhook URL is set, every API call returns 422 `invalid_webhook` (SPEC.md, cross-cutting rules).
 
@@ -88,4 +89,4 @@ Settled in the 0.2 grilling:
 
 ## Prompt for a fresh session
 
-> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: grill task 0.4 with me using the mattpocock-skills:grilling skill before writing any brief or code.
+> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: grill task 0.5 with me using the mattpocock-skills:grilling skill before writing any brief or code.
