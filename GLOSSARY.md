@@ -63,6 +63,18 @@ _Avoid_: Payment, transaction, collection
 How the **Customer** pays a **Charge**: mobile money through a **Provider**, or a card.
 _Avoid_: Channel, source
 
+**Source**:
+Where a **Charge** was started: a point of sale, the web, a mobile app or USSD. It says nothing about how the **Customer** pays.
+_Avoid_: Channel, origin, payment method
+
+**Local number**:
+A Zimbabwean mobile number written without the country code: nine digits starting with 7, such as 772111111.
+_Avoid_: Phone, MSISDN, mobile
+
+**Payment code**:
+The code an InnBucks **Customer** pays in their app or by USSD to complete a **Charge**. It expires.
+_Avoid_: Token, voucher, reference
+
 **Provider**:
 A mobile money network that moves the funds: EcoCash, OneMoney, InnBucks or O'mari.
 _Avoid_: Network, wallet, operator

@@ -186,9 +186,32 @@ Nothing gets built that no section asks for. Open behaviour questions go into SP
   - Coverage is reviewed line by line rather than chased as a number.
   - Keith's explain-back for each file.
 
+## Section 2: Charges (detailed)
+
+**Settled with Keith on 2026-12-19** (all defaults accepted):
+
+- **Nullable response fields:** plain values where null and empty mean the same thing. A nullable string decodes `null` to `""`. Pointers only where absence carries meaning a zero value can't express: `CancelledAt *Timestamp` (nil = not cancelled) and the nested objects (`*Shipping`, `*PaymentMethodDetails`, `*PaymentCode`, `*OTP`). This replaces SPEC's "nullable fields are pointers".
+- **Typed enums** (open sets with consts; unknown values decode): `ChargeStatus` (8 values), `CancellationReason`, `Source`, `PaymentMethodType`. Display-only values (brand, network, card funding) stay plain strings.
+- **Phone numbers:** the provider helpers normalise through `LocalNumber`, so `EcoCash("+263 77 211 1111")` sends `772111111`. Helpers return no error. `Create` and `Confirm` report a number that is still not `7` plus 8 digits as a `ValidationError` at `payment_method.mobile_money.<provider>.mobile_number`, and send nothing.
+- **What `Create` checks before sending:** `amount >= 1`; required fields; `description` 4 to 150 characters and `statement_descriptor` 4 to 22; metadata at most 5 keys; exactly one provider in `payment_method`; `confirm: true` needs a payment method; the phone format; shipping's required fields, lengths and country `ZW`. **Not checked:** enum values (`currency`, `source`, which stay open) and email or URL formats; Payonify's own 422 and its `param` cover those.
+- **Live suite:** written in 2.4 behind `//go:build integration`, refusing `*_live_` keys. It runs only after the webhook URL exists (0.6) and with Keith's OK. It reads `PAYONIFY_TEST_PK` and `PAYONIFY_TEST_SK` from the environment; Claude never reads `.env`. Test numbers: `771111111` succeeds after about 8 s, `771111113` fails.
+
+**Tasks:**
+
+- **2.1 `charge.go` response types:** `Charge` and its nested types, the enums, and contract checks for every Charge schema (the `contract/` module gains a `require` on the root module).
+- **2.2 Params and validation:** `ChargeCreateParams`, `ChargeConfirmParams`, `ChargeCancelParams`, `ChargeListParams`, `PaymentMethod`, the provider helpers, `LocalNumber`, and every check above, with golden messages.
+- **2.3 `ChargeService`:** `c.Charges.Create`, `Confirm`, `Cancel`, `Get` and `List`, tested against `httptest` with the spec's own example bodies.
+- **2.4 Integration suite:** written, plus `-tags integration` added to vet and staticcheck in `check.sh` (both skip files whose build tags aren't met, so without it the suite would never compile in the gate). Run only with Keith's OK.
+
+Also settled for 2.1 (Opus's defaults, told to Keith):
+- `client_secret` is a `ClientSecret` type. `String`, `Format` and `LogValue` print `[redacted]`; `MarshalJSON` passes the real value so it can reach a frontend; callers read it with `string(cs)`. A `DecodeError` snippet has any `client_secret` value scrubbed.
+- `Charge.LogValue` logs only id, status, amount, currency, paid, livemode and failure_code: no customer data.
+- `paid` is a `Bool`, as tolerant as `livemode`.
+- The contract harness gains scalar type checks (spec integer → `int64` or `Timestamp`, boolean → `bool` or `Bool`, string → a string kind), recorded at 0.5 as "later, once the Section 1 types exist".
+
 ## Sections 2 to 7 (detailed when we reach each one)
 
-2. **Charges**: create, confirm, cancel, get, list; the provider helpers and `LocalNumber`; an integration suite behind a `//go:build integration` tag that refuses `*_live_` keys.
+2. **Charges**: detailed in "Section 2" below.
 3. **`webhook` package**: `ConstructEvent`, the nanosecond `t`, tolerance tested with synctest, fuzzing the header parser, deduplication guidance, and our own receiver behind cloudflared.
 4. **Refunds and checkout sessions**: includes the 2 s read-after-create 404 retry.
 5. **Payouts, transfers (with balance) and reversals**: includes the reversal exactly-one-of check and the `balance` path guard.

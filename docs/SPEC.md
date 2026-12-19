@@ -260,7 +260,7 @@ payonify-go/
 | Money | Request `Amount int64` + `Currency`; response `Amount{Value int64; Currency}`. No floats anywhere | The API is asymmetric; hiding it would mislead |
 | Enums | Typed string consts per resource status; unknown values decode without error | The docs’ enums disagree across pages, so new values must not break decoding |
 | `livemode` | `Bool` type that unmarshals `"true"`, `true`, `"false"` and `false` | Documented as a string; the webhook examples agree |
-| Optional fields | Request structs use `omitempty`; nullable response fields are pointers (`*string`, `*int64`) | Keeps `null` and empty distinct where it matters (`failure_code`, `cancelled_at`) |
+| Optional fields | Request structs use `omitempty`. Nullable response strings are plain `string` (`null` decodes to `""`); pointers only where absence means something, such as `cancelled_at` (`*Timestamp`) and nested objects | Settled 2026-12-19: for these strings null and empty mean the same, and pointers make every read clumsy |
 | Payment method | `PaymentMethod{MobileMoney: &MobileMoney{EcoCash: &Wallet{MobileNumber}}}` plus helpers like `payonify.EcoCash("772111111")` | Nested shape from the docs; the helpers keep call sites short |
 | Client-side checks | Validate before sending: date format, page size 1–100, metadata ≤ 5 keys, description/descriptor lengths, reversal exactly-one-of, `first` xor `last` | The API silently ignores bad filters, so a typo would return unfiltered data |
 | Dates | `List` params take `time.Time` and format it as `YYYY-MM-DD` in Africa/Harare (fixed UTC+2) | The docs read filter dates as UTC+2 |
