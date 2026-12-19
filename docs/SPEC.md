@@ -287,6 +287,8 @@ Build order: transport + errors + types → charges (the full lifecycle) → web
 
 The OpenAPI file closed the schema gaps: payment-method shapes, the O’mari OTP field, line items, the `cs_` prefix, result ordering and error statuses. What remains is behaviour neither source pins down, and disagreements between them. Each item needs a test-mode check or an answer from team@payonify.com.
 
+- [ ] O'mari confirm with an OTP: the schema marks `omari.mobile_number` required, but the confirm example sends only `otp`. The SDK follows the example; 2.4 checks it live.
+- [ ] Does `GET /v1/charges` ignore an unknown `status` or `currency` filter, or return 422? The SDK refuses unknown values either way; 2.4 checks it live.
 - [ ] Why the publishable key travels with the secret on server calls, and which calls a publishable key alone may make (`client_secret` is “for the frontend”, but no client endpoint is documented).
 - [ ] `idempotency_error` and `rate_limit_error` appear on the errors page but not in the spec’s error-type enum. What status does an idempotency conflict return (the Node SDK assumes 409)?
 - [ ] The pagination examples still show `has_next_page: true` with `end_cursor: null`. Bug, or a real last-page state?

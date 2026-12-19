@@ -201,6 +201,8 @@ Nothing gets built that no section asks for. Open behaviour questions go into SP
 - **2.1 `charge.go` response types:** `Charge` and its nested types, the enums, and contract checks for every Charge schema (the `contract/` module gains a `require` on the root module).
 - **2.2 Params and validation:** `ChargeCreateParams`, `ChargeConfirmParams`, `ChargeCancelParams`, `ChargeListParams`, `PaymentMethod`, the provider helpers, `LocalNumber`, and every check above, with golden messages.
 - **2.3 `ChargeService`:** `c.Charges.Create`, `Confirm`, `Cancel`, `Get` and `List`, tested against `httptest` with the spec's own example bodies.
+- **List filters are closed** (Opus's default, told to Keith): `ChargeListParams` refuses a `status` or `currency` the spec's filter doesn't list, because the API silently ignores an unknown filter and returns unfiltered data. `processing` is a `ChargeStatus` but not a filter value.
+- **2.4 live checklist:** send an unknown `status` filter and record whether Payonify ignores it or returns 422; confirm O'mari with `OmariOTP` and no number (the schema marks `mobile_number` required, the confirm example leaves it out). Update SPEC with both.
 - **2.4 Integration suite:** written, plus `-tags integration` added to vet and staticcheck in `check.sh` (both skip files whose build tags aren't met, so without it the suite would never compile in the gate). Run only with Keith's OK.
 
 Also settled for 2.1 (Opus's defaults, told to Keith):
