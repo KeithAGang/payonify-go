@@ -6,3 +6,4 @@
 # build and test output
 coverage.out
 *.test
+live.out

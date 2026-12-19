@@ -24,13 +24,18 @@ fi
 
 # vet, staticcheck, test and tidy for one module directory ($1). Coverage is root only.
 module_checks() {
-  local dir=$1 cover=()
-  [ "$dir" = . ] && cover=(-coverprofile=coverage.out)
+  local dir=$1 cover=() tags=()
+  # The root module also has the live suite behind -tags integration; vet and staticcheck must compile it.
+  # Tests don't get the tag: the live suite never runs in the gate.
+  if [ "$dir" = . ]; then
+    cover=(-coverprofile=coverage.out)
+    tags=(-tags integration)
+  fi
   echo "==> vet ($dir)"
-  (cd "$dir" && go vet ./...)
+  (cd "$dir" && go vet "${tags[@]}" ./...)
 
   echo "==> staticcheck ($dir)"
-  (cd "$dir" && go run "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}" ./...)
+  (cd "$dir" && go run "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}" "${tags[@]}" ./...)
 
   echo "==> test ($dir)"
   (cd "$dir" && go test -race -shuffle=on -count=1 "${cover[@]}" ./...)
