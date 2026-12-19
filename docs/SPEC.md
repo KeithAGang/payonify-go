@@ -219,7 +219,7 @@ From the first run of the 2.4 suite (`scripts/live.sh`):
 - **Paging.** `first=1`, then `after=<end_cursor>`, reaches page 2 with `has_previous_page: true` and `has_next_page: true`.
 - **Unknown filters.** These return 200 with an empty list, as above.
 - **Strict decode.** Live charge and list bodies have no field our types lack.
-- **Providers.** InnBucks and O'mari return 422 `invalid_payment_method` on Keith's test project, so their flows are untested.
+- **Providers.** InnBucks and O'mari return 422 `invalid_payment_method` on Keith's test project, so their flows are untested. Neither the spec nor the dashboard shows a self-serve switch; the error says "isn't available on your account yet", and approvals go through team@payonify.com.
 - **Webhooks.** Five deliveries arrived (4 `charge.succeeded`, 1 `charge.failed`), each with a `Payonify-Signature` header. The envelope keys are `id`, `object`, `type`, `created`, `livemode` and `data`.
 
 ## Webhooks
@@ -244,6 +244,13 @@ Verification, exactly as documented:
 3. Signed payload = `t + "." + rawBody`, using the raw bytes and never re-encoded JSON.
 4. Compute HMAC-SHA256 with the `whsec_…` secret, hex-encode it, and compare to `v1` with `hmac.Equal`.
 5. Reject if `now − t/1e9` is over the tolerance (5 minutes recommended).
+
+**Checked live on 2026-12-19 (task 0.7)** against 6 real deliveries (5 `charge.succeeded`/`charge.failed` from the 2.4 run, plus one more `charge.failed` from a re-run):
+- The HMAC key is the **whole** `whsec_…` string, prefix included. Neither the part after `whsec_` nor its base64 decoding matches.
+- `t` has 19 digits, so it is nanoseconds.
+- The signed payload is `t + "." + rawBody`.
+- Each header carries one `v1`.
+- **Clock skew:** `t` was about 4 s *ahead* of the receiver's clock, because the local WSL clock ran 4 s behind both Payonify's and Cloudflare's `Date` headers. The tolerance check must therefore allow skew both ways, `|now − t| ≤ tolerance`, not only a `t` in the past.
 
 Delivery: you must return a 2xx within **3 s**. A 4xx is never retried, including the 400 you return for a bad signature. 3xx, 5xx, timeouts and connection failures are retried, for up to 10 attempts over about 20 minutes, each with a fresh `t`. Duplicates happen, so deduplicate on event `id`. Webhooks don’t count toward the rate limit.
 
