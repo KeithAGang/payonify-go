@@ -14,7 +14,8 @@ A zero-dependency Go SDK for the Payonify payments API (Zimbabwe: EcoCash, OneMo
 2. `docs/PLAN.md`: the approved plan. It holds the decisions, the error design, the per-task workflow, the task brief format, and Sections 0 to 7.
 3. `docs/SPEC.md`: the API spec (endpoints, rules, webhooks, SDK design).
 4. `api/openapi.yaml`: the OpenAPI 3.1 spec, which wins wherever it disagrees with SPEC.md. It is about 5,400 lines, so read only the parts you need (`components.schemas` runs from line 93 to line 2642; `paths` starts at line 2889). Where it came from is recorded in `api/README.md`.
-5. `CLAUDE.md`: the hard rules, which are loaded automatically.
+5. `GLOSSARY.md`: the domain language and the ERD.
+6. `CLAUDE.md`: the hard rules, which are loaded automatically.
 
 ## How we work
 
@@ -65,7 +66,7 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 
 ## Next step
 
-Keith wants to start the SDK build. First, model the domain (an ERD of the Payonify resources and how they link, plus a glossary) with `mattpocock-skills:domain-modeling`. Then grill Section 1. 0.6 and 0.7 (webhook.site and the live signature check) can wait until just before Section 3.
+The domain model is done: `GLOSSARY.md` holds the ERD and the terms, settled 2026-12-19. Go names mirror Payonify's wire names (for example `ApplicationFeeAmount`). Grill Section 1 on its own branch, `section-1-core`. 0.6 and 0.7 (webhook.site and the live signature check) can wait until just before Section 3.
 
 Settled in the 0.2 grilling:
 - MIT licence.
@@ -89,4 +90,4 @@ Settled in the 0.2 grilling:
 
 ## Prompt for a fresh session
 
-> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: model the domain, then grill Section 1, with me using the mattpocock-skills:grilling skill before writing any brief or code.
+> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: grill Section 1, task 1.1 first, with me using the mattpocock-skills:grilling skill before writing any brief or code.

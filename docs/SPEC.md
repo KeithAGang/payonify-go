@@ -296,6 +296,7 @@ The OpenAPI file closed the schema gaps: payment-method shapes, the O’mari OTP
 - [ ] Charge test numbers conflict: Get Started uses `7711111xx`, while the spec examples use `772111111` (the payout range).
 - [ ] `internal_error` (charges, refunds) vs `internal_server_error` (transfers, reversals): two codes or a typo?
 - [ ] Whether `livemode` will become a real boolean. The SDK tolerates both.
+- [ ] Can one checkout session produce more than one charge? `checkout.failed` can be followed by `checkout.succeeded` for the same session, yet a session has a single `charge_reference`. The SDK models one session to one charge until a test-mode run says otherwise.
 
 Out of scope until Payonify ships APIs for them: settlements, payment-link management and bulk payouts.
 

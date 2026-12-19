@@ -8,7 +8,8 @@ Module `github.com/keithgang/payonify-go`, package `payonify`. Pre-release v0.
 1. `docs/HANDOFF.md`: current state and the next step. Update it after every task.
 2. `docs/PLAN.md`: decisions, error design, the per-task workflow, the task brief format, Sections 0 to 7.
 3. `docs/SPEC.md`: endpoints, cross-cutting rules, webhooks, SDK design, open questions.
-4. `api/openapi.yaml`: Payonify's OpenAPI 3.1 spec (v1.0.0), the source of truth for field names, types and
+4. `GLOSSARY.md`: the domain language and the ERD. Use its terms in code, docs and chat, and update it when a term is settled.
+5. `api/openapi.yaml`: Payonify's OpenAPI 3.1 spec (v1.0.0), the source of truth for field names, types and
    enums. Where it disagrees with SPEC.md, the YAML wins. Provenance is in `api/README.md`.
 
 ## Hard rules
