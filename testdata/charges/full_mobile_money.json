@@ -1,0 +1,51 @@
+{
+  "id": "ch_qtagfvjjpm3bja3fkekgm5u7",
+  "object": "charge",
+  "amount": {"value": 6896, "currency": "usd"},
+  "livemode": "false",
+  "created": 1746702317,
+  "paid": true,
+  "metadata": {"order_description": "Ergonomic Fresh Mouse", "order_id": "5"},
+  "client_secret": "ch_qtagfvjjpm3bja3fkekgm5u7_secret_4qx6i4xj7rwuypu3gfbdpem5vyg645lu",
+  "payment_method": "mobile_money",
+  "description": "Awesome Cotton Gloves",
+  "receipt_email": "Jefferey50@yahoo.com",
+  "return_url": "http://kaden.name",
+  "statement_descriptor": "directional",
+  "shipping": {
+    "name": "Lelah",
+    "carrier": "Fedex",
+    "tracking_number": "rzn1ip1xhlssc65zum9m",
+    "phone": "759.728.6676 x259",
+    "address": {
+      "line1": "2245 Rosanna Creek",
+      "line2": "Apt. 408",
+      "city": "Port Jerryburgh",
+      "province": "North Dakota",
+      "country": "ZW"
+    }
+  },
+  "refund_reference": "re_abc123",
+  "status": "cancelled",
+  "failure_code": "insufficient_funds",
+  "failure_reason": "The customer had too little money",
+  "cancelled_at": 1746702999,
+  "cancellation_reason": "requested_by_customer",
+  "payment_method_details": {
+    "type": "mobile_money",
+    "mobile_money": {
+      "type": "c2b",
+      "reference": "MP250101.1234.A12345",
+      "brand": "EcoCash",
+      "customer_number": "772111111",
+      "merchant_code": "019919",
+      "merchant_number": "783361344",
+      "merchant_name": "Test Merchant",
+      "head_name": "Company Head Merchant",
+      "network": "Econet",
+      "payment_code": null,
+      "otp": null
+    },
+    "card": null
+  }
+}

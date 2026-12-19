@@ -1,0 +1,29 @@
+{
+  "id": "ch_unknown000000000000000001",
+  "object": "charge",
+  "brand_new_field": {"anything": [1, 2, 3]},
+  "amount": {"value": 4200, "currency": "usd", "tax": 0},
+  "livemode": false,
+  "created": 1746702317,
+  "paid": "true",
+  "metadata": {"k": "v"},
+  "client_secret": "ch_unknown000000000000000001_secret_dddd",
+  "payment_method": "bank",
+  "description": null,
+  "receipt_email": null,
+  "return_url": null,
+  "statement_descriptor": null,
+  "shipping": null,
+  "refund_reference": null,
+  "status": "on_hold",
+  "failure_code": null,
+  "failure_reason": null,
+  "cancelled_at": 1746702400,
+  "cancellation_reason": "expired",
+  "payment_method_details": {
+    "type": "bank",
+    "mobile_money": null,
+    "card": null,
+    "bank": {"iban": "x"}
+  }
+}

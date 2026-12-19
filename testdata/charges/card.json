@@ -1,0 +1,40 @@
+{
+  "id": "ch_card0000000000000000001",
+  "object": "charge",
+  "amount": {"value": 10000, "currency": "usd"},
+  "livemode": "false",
+  "created": 1746702317,
+  "paid": true,
+  "metadata": null,
+  "client_secret": "ch_card0000000000000000001_secret_cccc",
+  "payment_method": "card",
+  "description": null,
+  "receipt_email": null,
+  "return_url": null,
+  "statement_descriptor": null,
+  "shipping": null,
+  "refund_reference": null,
+  "status": "succeeded",
+  "failure_code": null,
+  "failure_reason": null,
+  "cancelled_at": null,
+  "cancellation_reason": null,
+  "payment_method_details": {
+    "type": "card",
+    "mobile_money": null,
+    "card": {
+      "brand": "VISA",
+      "last4": "0000",
+      "exp_month": "12",
+      "exp_year": "2025",
+      "holder": "John Doe",
+      "country": "zw",
+      "network": "zimswitch",
+      "funding": "debit",
+      "issuer": "XYZ Bank",
+      "three_d_secure": "authenticated",
+      "reference": "8ac7a4a18f0a6ccf018f0b5178880fc1",
+      "customer_email": "customer@example.com"
+    }
+  }
+}

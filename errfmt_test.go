@@ -16,6 +16,8 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the golden files in testdata/errors")
 
+const clientSecretCanary = "ch_1_secret_LEAKCANARY4c1d"
+
 func goldenCases() map[string]error {
 	return map[string]error{
 		"api_error_full": &Error{
@@ -60,6 +62,11 @@ func goldenCases() map[string]error {
 		"decode_field_want_got": &DecodeError{
 			Op: "Charges.Get", Field: "amount", Want: "an integer", Got: "a string",
 			Snippet: `{"amount":"12"}`, Err: errors.New("json: cannot unmarshal string"), RequestID: "req_9",
+		},
+		"decode_client_secret": &DecodeError{
+			Op: "Charges.Get", Field: "amount", Want: "payonify.Amount", Got: "JSON string", RequestID: "req_5",
+			Snippet: snippet([]byte(`{"id":"ch_1","amount":"oops","client_secret":"` + clientSecretCanary + `"}`)),
+			Err:     errors.New("json: cannot unmarshal string into Go struct field Charge.amount of type payonify.Amount"),
 		},
 		"decode_cause_only": &DecodeError{Op: "Charges.Get", Err: errors.New("unexpected end of JSON input")},
 	}
@@ -192,6 +199,23 @@ func TestNoLeakEverywhere(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNoLeakClientSecretInDecodeError(t *testing.T) {
+	err := goldenCases()["decode_client_secret"]
+	outs := []string{}
+	for _, f := range []string{"%v", "%+v", "%#v", "%q", "%s"} {
+		outs = append(outs, fmt.Sprintf(f, err))
+	}
+	var tb, jb bytes.Buffer
+	slog.New(slog.NewTextHandler(&tb, nil)).Info("m", "err", err)
+	slog.New(slog.NewJSONHandler(&jb, nil)).Info("m", "err", err)
+	outs = append(outs, tb.String(), jb.String())
+	for i, o := range outs {
+		if strings.Contains(o, "LEAKCANARY4c1d") {
+			t.Errorf("output %d leaks the client secret: %s", i, o)
+		}
 	}
 }
 

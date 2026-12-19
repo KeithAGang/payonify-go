@@ -1,0 +1,34 @@
+{
+  "id": "ch_omari000000000000000001",
+  "object": "charge",
+  "amount": {"value": 2500, "currency": "zwg"},
+  "livemode": "true",
+  "created": 1794321000,
+  "paid": false,
+  "metadata": {},
+  "client_secret": "ch_omari000000000000000001_secret_bbbb",
+  "payment_method": "mobile_money",
+  "description": null,
+  "receipt_email": null,
+  "return_url": null,
+  "statement_descriptor": null,
+  "shipping": null,
+  "refund_reference": null,
+  "status": "requires_authorization",
+  "failure_code": null,
+  "failure_reason": null,
+  "cancelled_at": null,
+  "cancellation_reason": null,
+  "payment_method_details": {
+    "type": "mobile_money",
+    "mobile_money": {
+      "type": "c2b",
+      "reference": null,
+      "brand": "O'mari",
+      "customer_number": "772111111",
+      "network": "O'mari",
+      "payment_code": null,
+      "otp": {"reference": "OTP123456", "sent_at": 1794321112}
+    }
+  }
+}

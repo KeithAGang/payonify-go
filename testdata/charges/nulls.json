@@ -1,0 +1,23 @@
+{
+  "id": "ch_nulls0000000000000000001",
+  "object": "charge",
+  "amount": {"value": 100, "currency": "usd"},
+  "livemode": null,
+  "created": 1746702317,
+  "paid": null,
+  "metadata": null,
+  "client_secret": null,
+  "payment_method": null,
+  "description": null,
+  "receipt_email": null,
+  "return_url": null,
+  "statement_descriptor": null,
+  "shipping": null,
+  "refund_reference": null,
+  "status": "requires_payment_method",
+  "failure_code": null,
+  "failure_reason": null,
+  "cancelled_at": null,
+  "cancellation_reason": null,
+  "payment_method_details": null
+}
