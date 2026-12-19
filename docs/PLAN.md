@@ -125,11 +125,15 @@ Nothing gets built that no section asks for. Open behaviour questions go into SP
   - Before adding the YAML parser (`go.yaml.in/yaml/v3`, the maintained fork) or `go-cmp`, check them with OSV, govulncheck or GHSA and report what turns up.
   - Write a helper `checkSchema(t, "Charge", payonify.Charge{})`. It resolves `$ref`s, walks every property, and checks that a matching `json` tag exists (exact case, since v1 matching is case-insensitive). It also reports struct fields that the schema doesn't have.
   - Each later section adds one line per schema.
-- **0.6 webhook.site** (external action: confirm before doing it).
-  - Create a token through its API.
-  - Check the free tier's limits: how long it keeps requests and how many, and whether the API needs a key.
-  - Keith sets the URL on his Payonify **test** project.
-  - The token UUID goes in a gitignored `.env`.
+- **0.6 Webhook receiver** (changed 2026-12-19 from webhook.site, Keith's choice: our own receiver behind a Cloudflare tunnel on his domain).
+  - `cmd/webhook-receiver`: a standard-library Go server that saves each delivery's raw body and headers under a gitignored `webhooks/`. It accepts only `POST /hook/<RECEIVER_PATH_TOKEN>` and caps bodies at 1 MB. It verifies nothing; that is Section 3.
+  - `compose.yaml` runs two services: the receiver, and the official `cloudflare/cloudflared` image with only `TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}` passed in.
+  - Keith's part:
+    - creates the tunnel in the Zero Trust dashboard, with the public hostname pointed at `http://receiver:8787`;
+    - puts `CLOUDFLARE_TUNNEL_TOKEN` and `RECEIVER_PATH_TOKEN` in `.env`;
+    - sets `https://<hostname>/hook/<token>` on the Payonify **test** project.
+  - The domain never appears in the repo.
+  - Starting the stack opens a public endpoint: Opus asks first.
 - **0.7 Live sanity check** (test keys only; Keith runs the curl).
   - Create one EcoCash test charge (`771111111`) and capture the delivery.
   - Use webhook.site's raw `content` field. The signature is over the raw bytes, so re-encoded JSON will fail.
