@@ -41,6 +41,12 @@ func goldenCases() map[string]error {
 			{Param: "currency", Rule: "is required"},
 			{Param: "payment_method.mobile_money.ecocash.mobile_number", Rule: "must be 9 digits in local form", Got: "0771"},
 		}},
+		"validation_charge_create": &ValidationError{Op: "Charges.Create", Problems: ChargeCreateParams{
+			Amount: 0, Source: SourcePOS, PaymentMethod: EcoCash("+27 82 123 4567"), Description: "abc",
+		}.validate()},
+		"validation_charge_confirm_omari": &ValidationError{Op: "Charges.Confirm", Problems: ChargeConfirmParams{
+			PaymentMethod: &PaymentMethod{MobileMoney: &MobileMoney{Omari: &OmariAccount{OTPReference: "OTP123456"}}},
+		}.validate()},
 		"validation_no_op": &ValidationError{Problems: []Problem{
 			{Param: "amount", Rule: "must be greater than 0", Got: "0"},
 		}},
@@ -199,6 +205,36 @@ func TestNoLeakEverywhere(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNoLeakOTPInValidation(t *testing.T) {
+	const canary = "OTPCANARY7d1e"
+	pm := Omari("771234567")
+	pm.MobileMoney.Omari.OTP = canary
+	pm.MobileMoney.Omari.OTPReference = "REFCANARY"
+	problems := ChargeCreateParams{Amount: 1, Currency: CurrencyUSD, Source: SourcePOS, PaymentMethod: pm, Description: "abc"}.validate()
+	if len(problems) != 3 {
+		t.Fatalf("want 3 problems (otp, otp_reference, description), got %#v", problems)
+	}
+	for _, p := range problems {
+		if strings.Contains(p.Param+p.Rule+p.Got+p.Hint, canary) {
+			t.Errorf("problem carries the otp: %#v", p)
+		}
+	}
+	err := &ValidationError{Op: "Charges.Create", Problems: problems}
+	outs := []string{}
+	for _, f := range []string{"%v", "%+v", "%#v", "%q", "%s"} {
+		outs = append(outs, fmt.Sprintf(f, err), fmt.Sprintf(f, fmt.Errorf("x: %w", err)))
+	}
+	var tb, jb bytes.Buffer
+	slog.New(slog.NewTextHandler(&tb, nil)).Info("m", "err", err)
+	slog.New(slog.NewJSONHandler(&jb, nil)).Info("m", "err", err)
+	outs = append(outs, tb.String(), jb.String())
+	for i, o := range outs {
+		if strings.Contains(o, canary) {
+			t.Errorf("output %d leaks the otp: %s", i, o)
+		}
 	}
 }
 

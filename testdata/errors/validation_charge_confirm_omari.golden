@@ -1,0 +1,5 @@
+payonify: Charges.Confirm: 2 invalid params, request not sent
+  --> param: payment_method.mobile_money.omari.mobile_number
+   = rule: is required
+  --> param: payment_method.mobile_money.omari.otp_reference
+   = rule: needs otp

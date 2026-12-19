@@ -1,0 +1,14 @@
+payonify: Charges.Create: 4 invalid params, request not sent
+  --> param: amount
+   = rule: must be at least 1
+   = got: 0
+   = help: amounts are in minor units: 100 is 1.00
+  --> param: currency
+   = rule: is required
+  --> param: payment_method.mobile_money.ecocash.mobile_number
+   = rule: must be a Local number: 9 digits starting with 7
+   = got: "+27 82 123 4567"
+   = help: write it without the country code, such as 772111111
+  --> param: description
+   = rule: must be 4 to 150 characters
+   = got: 3 characters
