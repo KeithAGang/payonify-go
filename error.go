@@ -94,8 +94,11 @@ type Error struct {
 	Code                              ErrorCode
 	Message, Param, DocURL, RequestID string
 	Attempts                          int
-	Hint                              string
-	Body                              string
+	// IdempotencyKey is the Idempotency-Key the call was sent with; reuse it with WithIdempotencyKey to retry
+	// safely. Empty for GETs.
+	IdempotencyKey string
+	Hint           string
+	Body           string
 }
 
 func (e *Error) Error() string {
@@ -162,6 +165,9 @@ type TransportError struct {
 	Kind     TransportKind
 	Attempts int
 	Err      error
+	// IdempotencyKey is the Idempotency-Key the call was sent with; reuse it with WithIdempotencyKey to retry
+	// safely. Empty for GETs.
+	IdempotencyKey string
 }
 
 func (e *TransportError) Error() string {
@@ -178,6 +184,9 @@ func (e *TransportError) Unwrap() error { return e.Err }
 type DecodeError struct {
 	Op, Field, Want, Got, Snippet, RequestID string
 	Err                                      error
+	// IdempotencyKey is the Idempotency-Key the call was sent with; reuse it with WithIdempotencyKey to retry
+	// safely. Empty for GETs.
+	IdempotencyKey string
 }
 
 func (e *DecodeError) Error() string {

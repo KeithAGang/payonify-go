@@ -26,7 +26,8 @@ func refuse(op string, problems ...[]Problem) error {
 // Money warning: retries inside this one call reuse one Idempotency-Key, so they are safe. Separate calls
 // are not. If Create returns a *TransportError, a 5xx *Error or a *DecodeError after a 2xx, the charge may
 // already exist, and calling Create again without a key gets a fresh key and can charge twice. Pass your
-// own WithIdempotencyKey, made from your order ID, and reuse it on every retry of the same payment.
+// own WithIdempotencyKey, made from your order ID, and reuse it on every retry of the same payment. If you didn't pass a key, the error's IdempotencyKey field
+// holds the one the SDK generated.
 func (s *ChargeService) Create(ctx context.Context, params *ChargeCreateParams, opts ...RequestOption) (*Charge, error) {
 	const op = "Charges.Create"
 	if params == nil {
@@ -44,7 +45,8 @@ func (s *ChargeService) Create(ctx context.Context, params *ChargeCreateParams, 
 // Money warning: retries inside this one call reuse one Idempotency-Key, so they are safe. Separate calls
 // are not. If Confirm returns a *TransportError, a 5xx *Error or a *DecodeError after a 2xx, the payment
 // may already have started, and calling Confirm again without a key gets a fresh key. Pass your own
-// WithIdempotencyKey, made from your order ID, and reuse it on every retry of the same payment.
+// WithIdempotencyKey, made from your order ID, and reuse it on every retry of the same payment. If you didn't pass a key, the error's IdempotencyKey field
+// holds the one the SDK generated.
 func (s *ChargeService) Confirm(ctx context.Context, id string, params *ChargeConfirmParams, opts ...RequestOption) (*Charge, error) {
 	const op = "Charges.Confirm"
 	if params == nil {

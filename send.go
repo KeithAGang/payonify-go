@@ -20,7 +20,19 @@ func (c *Client) request(ctx context.Context, op, method, path string, query url
 	if err != nil {
 		return nil, err
 	}
-	return c.do(ctx, k, out)
+	last, err := c.do(ctx, k, out)
+	if k.idemKey != "" {
+		// A failed POST may have moved money, so the caller needs the key to retry it safely.
+		switch e := err.(type) {
+		case *Error:
+			e.IdempotencyKey = k.idemKey
+		case *TransportError:
+			e.IdempotencyKey = k.idemKey
+		case *DecodeError:
+			e.IdempotencyKey = k.idemKey
+		}
+	}
+	return last, err
 }
 
 // outcome is the result of one attempt.

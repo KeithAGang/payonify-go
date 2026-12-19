@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"time"
 
 	"github.com/keithgang/payonify-go"
@@ -116,4 +117,46 @@ func ExampleChargeService_Create() {
 	}
 	fmt.Println(ch.ID, ch.Status)
 	// Output: ch_123 requires_authorization
+}
+
+// When a Create fails with a *TransportError, the charge may already exist. The error carries the
+// Idempotency-Key the SDK generated, so the retry reuses it and can't charge twice.
+func ExampleTransportError_retry() {
+	var mu sync.Mutex
+	var keys []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		keys = append(keys, r.Header.Get("Idempotency-Key"))
+		n := len(keys)
+		mu.Unlock()
+		if n == 1 { // drop the connection without an answer
+			conn, _, _ := w.(http.Hijacker).Hijack()
+			conn.Close()
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":"ch_123","object":"charge","status":"requires_authorization","amount":{"value":1000,"currency":"usd"}}`)
+	}))
+	defer srv.Close()
+	c, err := payonify.New("pk_test_example", "sk_test_example",
+		payonify.WithBaseURL(srv.URL), payonify.WithMaxRetries(0))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	params := &payonify.ChargeCreateParams{
+		Amount: 1000, Currency: payonify.CurrencyUSD, Source: payonify.SourceWeb,
+		PaymentMethod: payonify.EcoCash("0772 111 111"), Confirm: true,
+	}
+	ch, err := c.Charges.Create(context.Background(), params)
+	if te, ok := errors.AsType[*payonify.TransportError](err); ok {
+		ch, err = c.Charges.Create(context.Background(), params, payonify.WithIdempotencyKey(te.IdempotencyKey))
+	}
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	fmt.Println(ch.ID, len(keys), keys[0] == keys[1])
+	// Output: ch_123 2 true
 }

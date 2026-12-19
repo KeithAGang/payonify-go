@@ -16,6 +16,8 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the golden files in testdata/errors")
 
+const testKey = "8e03978e-40d5-43e8-bc93-6894a57f9324"
+
 const clientSecretCanary = "ch_1_secret_LEAKCANARY4c1d"
 
 func goldenCases() map[string]error {
@@ -75,6 +77,18 @@ func goldenCases() map[string]error {
 			Err:     errors.New("json: cannot unmarshal string into Go struct field Charge.amount of type payonify.Amount"),
 		},
 		"decode_cause_only": &DecodeError{Op: "Charges.Get", Err: errors.New("unexpected end of JSON input")},
+		"api_error_with_key": &Error{
+			Op: "Charges.Create", Method: "POST", Path: "/v1/charges", HTTPStatus: 503,
+			RequestID: "req_8", Attempts: 4, IdempotencyKey: testKey,
+		},
+		"transport_with_key": &TransportError{
+			Op: "Charges.Create", Kind: TransportConnection, Attempts: 4,
+			Err: errors.New("read tcp: connection reset by peer"), IdempotencyKey: testKey,
+		},
+		"decode_with_key": &DecodeError{
+			Op: "Charges.Create", Field: "amount", Want: "payonify.Amount", Got: "JSON string",
+			Err: errors.New("bad amount"), RequestID: "req_9", IdempotencyKey: testKey,
+		},
 	}
 }
 
@@ -166,6 +180,11 @@ func TestLogValue(t *testing.T) {
 		{"ValidationError", &ValidationError{Op: "Charges.Create", Problems: []Problem{
 			{Param: "mobile_number", Rule: "must be 9 digits", Got: "CUSTPHONE0771"}, {Param: "currency", Rule: "is required"},
 		}}, `err.op=Charges.Create err.count=2 err.problems="mobile_number: must be 9 digits; currency: is required"`, "CUSTPHONE"},
+		{"Error with key", &Error{Op: "Op", HTTPStatus: 503, IdempotencyKey: testKey}, `err.op=Op err.http_status=503 err.idempotency_key=` + testKey, ""},
+		{"TransportError with key", &TransportError{Op: "Op", Kind: TransportCanceled, Attempts: 2, Err: errors.New("context canceled"), IdempotencyKey: testKey},
+			`err.op=Op err.kind=canceled err.attempts=2 err.cause="context canceled" err.idempotency_key=` + testKey, ""},
+		{"DecodeError with key", &DecodeError{Op: "Op", Err: errors.New("bad"), RequestID: "req_2", IdempotencyKey: testKey},
+			`err.op=Op err.cause=bad err.request_id=req_2 err.idempotency_key=` + testKey, ""},
 		{"ConfigError", keyErr("secret key", "is invalid", "sk_xxsecret"), `err.field="secret key" err.rule="is invalid" err.got=sk_…`, ""},
 		{"TransportError", &TransportError{Op: "Op", Kind: TransportCanceled, Attempts: 2, Err: errors.New("context canceled")},
 			`err.op=Op err.kind=canceled err.attempts=2 err.cause="context canceled"`, ""},

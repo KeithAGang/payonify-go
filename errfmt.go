@@ -101,7 +101,15 @@ func (e *Error) block() string {
 	case e.Attempts > 0:
 		b.eq("attempts", strconv.Itoa(e.Attempts))
 	}
+	b.idemKey(e.IdempotencyKey)
 	return b.String()
+}
+
+// idemKey adds the retry hint for a call that was sent with an Idempotency-Key.
+func (b *block) idemKey(key string) {
+	if key != "" {
+		b.eq("idempotency key", key+" (pass it to WithIdempotencyKey to retry safely)")
+	}
 }
 
 func (e *ValidationError) block() string {
@@ -137,6 +145,7 @@ func (e *TransportError) block() string {
 	if e.Err != nil {
 		b.eq("cause", e.Err.Error())
 	}
+	b.idemKey(e.IdempotencyKey)
 	b.eq("help", e.Kind.hint())
 	return b.String()
 }
@@ -153,6 +162,7 @@ func (e *DecodeError) block() string {
 	}
 	b.eq("body", e.Snippet)
 	b.eq("request id", e.RequestID)
+	b.idemKey(e.IdempotencyKey)
 	b.eq("help", decodeHint)
 	return b.String()
 }
@@ -185,6 +195,7 @@ func (e *Error) LogValue() slog.Value {
 	a.str("doc_url", e.DocURL)
 	a.str("request_id", e.RequestID)
 	a.num("attempts", e.Attempts)
+	a.str("idempotency_key", e.IdempotencyKey)
 	return slog.GroupValue(a...)
 }
 
@@ -217,6 +228,7 @@ func (e *TransportError) LogValue() slog.Value {
 	if e.Err != nil {
 		a.str("cause", e.Err.Error())
 	}
+	a.str("idempotency_key", e.IdempotencyKey)
 	return slog.GroupValue(a...)
 }
 
@@ -230,5 +242,6 @@ func (e *DecodeError) LogValue() slog.Value {
 		a.str("cause", e.Err.Error())
 	}
 	a.str("request_id", e.RequestID)
+	a.str("idempotency_key", e.IdempotencyKey)
 	return slog.GroupValue(a...)
 }

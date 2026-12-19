@@ -1,0 +1,4 @@
+payonify: Charges.Create failed: 503 with an empty body
+   = request: POST /v1/charges
+   = request id: req_8 (4 attempts)
+   = idempotency key: 8e03978e-40d5-43e8-bc93-6894a57f9324 (pass it to WithIdempotencyKey to retry safely)
