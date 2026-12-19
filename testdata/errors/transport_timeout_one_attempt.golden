@@ -1,2 +1,3 @@
 payonify: Charges.Get: attempt timed out after 1 attempt
    = cause: context deadline exceeded
+   = help: each attempt has a time limit; the request may still have reached Payonify, so retry with the same idempotency key

@@ -137,6 +137,7 @@ func (e *TransportError) block() string {
 	if e.Err != nil {
 		b.eq("cause", e.Err.Error())
 	}
+	b.eq("help", e.Kind.hint())
 	return b.String()
 }
 
@@ -152,6 +153,7 @@ func (e *DecodeError) block() string {
 	}
 	b.eq("body", e.Snippet)
 	b.eq("request id", e.RequestID)
+	b.eq("help", decodeHint)
 	return b.String()
 }
 

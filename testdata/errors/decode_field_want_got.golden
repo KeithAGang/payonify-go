@@ -5,3 +5,4 @@ payonify: Charges.Get: could not decode the response
    = cause: json: cannot unmarshal string
    = body: {"amount":"12"}
    = request id: req_9
+   = help: Payonify's response doesn't match this SDK; please report it with the request id

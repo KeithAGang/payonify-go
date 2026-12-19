@@ -1,0 +1,3 @@
+payonify: Charges.Get: connection failed after 3 attempts
+   = cause: dial tcp: lookup api.payonify.com: no such host
+   = help: check network access to api.payonify.com

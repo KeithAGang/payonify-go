@@ -1,0 +1,6 @@
+payonify: Charges.Create failed: authentication_error (401 ip_not_allowed)
+   = message: IP not allowed
+   = help: this server's IP isn't on the project's allowlist
+   = docs: https://docs.payonify.example/errors#ip_not_allowed
+   = request: POST /v1/charges
+   = request id: req_77

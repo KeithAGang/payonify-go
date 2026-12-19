@@ -24,13 +24,6 @@ const (
 // ErrorCode is the API's machine-readable error code. It is an open set.
 type ErrorCode string
 
-const (
-	CodeResourceMissing  ErrorCode = "resource_missing"
-	CodeNotFound         ErrorCode = "not_found"
-	CodeParameterInvalid ErrorCode = "parameter_invalid"
-	CodeInvalidParam     ErrorCode = "invalid_param"
-)
-
 // ConfigError reports a bad client option. Got is always safe to print.
 type ConfigError struct{ Field, Rule, Got string }
 
@@ -136,6 +129,7 @@ func newAPIError(op, method, path string, status int, h http.Header, body []byte
 		return e
 	}
 	e.Type, e.Code, e.Message, e.DocURL = env.Error.Type, env.Error.Code, env.Error.Message, env.Error.DocURL
+	e.Hint = hints[e.Code]
 	if env.Error.Param != nil {
 		e.Param = *env.Error.Param
 	}
