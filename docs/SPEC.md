@@ -208,6 +208,20 @@ Params: exactly one of `payout` (`po_`) or `transfer` (`tr_`), plus an optional 
 | Payout or transfer, EcoCash | 772111111 / 772111112 | Succeeds (John Doe / Jane Smith) |
 | Payout or transfer, EcoCash | 772111113 / 772111114 / 772111115 / 772111116 | Insufficient balance (Relay page: can’t receive funds) / timeout / number doesn’t exist / unregistered |
 
+### Live findings (test mode, 2026-12-19)
+
+From the first run of the 2.4 suite (`scripts/live.sh`):
+
+- **Status flow.** EcoCash (`771111111`) and OneMoney (`713111111`) succeeded in about 14 s. Create with `confirm=true` returns `requires_authorization`. Confirm returns `processing`, as documented.
+- **Failures.** `771111113` ends `failed`, but `Get` shows an empty `failure_code` and `failure_reason`, even 10 s later. The `charge.failed` webhook carries `failure_code: "payment_failed"` and a null `failure_reason`. For now, read failure details from the webhook.
+- **Idempotency replay.** It returns the identical body and the **same** `X-Request-Id`, with no replay header.
+- **Not found.** `GET /charges/ch_doesnotexist…` returns 404 `resource_missing` (`invalid_request_error`).
+- **Paging.** `first=1`, then `after=<end_cursor>`, reaches page 2 with `has_previous_page: true` and `has_next_page: true`.
+- **Unknown filters.** These return 200 with an empty list, as above.
+- **Strict decode.** Live charge and list bodies have no field our types lack.
+- **Providers.** InnBucks and O'mari return 422 `invalid_payment_method` on Keith's test project, so their flows are untested.
+- **Webhooks.** Five deliveries arrived (4 `charge.succeeded`, 1 `charge.failed`), each with a `Payonify-Signature` header. The envelope keys are `id`, `object`, `type`, `created`, `livemode` and `data`.
+
 ## Webhooks
 
 Payonify sends 13 event types to your project’s webhook URL, signed with HMAC-SHA256. For every `async` call in the catalogue, the webhook is the only source of the final status.
@@ -262,7 +276,7 @@ payonify-go/
 | `livemode` | `Bool` type that unmarshals `"true"`, `true`, `"false"` and `false` | Documented as a string; the webhook examples agree |
 | Optional fields | Request structs use `omitempty`. Nullable response strings are plain `string` (`null` decodes to `""`); pointers only where absence means something, such as `cancelled_at` (`*Timestamp`) and nested objects | Settled 2026-12-19: for these strings null and empty mean the same, and pointers make every read clumsy |
 | Payment method | `PaymentMethod{MobileMoney: &MobileMoney{EcoCash: &Wallet{MobileNumber}}}` plus helpers like `payonify.EcoCash("772111111")` | Nested shape from the docs; the helpers keep call sites short |
-| Client-side checks | Validate before sending: date format, page size 1–100, metadata ≤ 5 keys, description/descriptor lengths, reversal exactly-one-of, `first` xor `last` | The API silently ignores bad filters, so a typo would return unfiltered data |
+| Client-side checks | Validate before sending: date format, page size 1–100, metadata ≤ 5 keys, description/descriptor lengths, reversal exactly-one-of, `first` xor `last` | The API answers bad filter values with 200 and an empty list (seen live), so a typo reads as "no charges" |
 | Dates | `List` params take `time.Time` and format it as `YYYY-MM-DD` in Africa/Harare (fixed UTC+2) | The docs read filter dates as UTC+2 |
 | Pagination | `Charges.List` returns one page; `Charges.All(ctx, params)` returns `iter.Seq2[*Charge, error]`. Stop with `ErrBrokenCursor` if `has_next_page` is true but `end_cursor` is null | The docs’ own examples show that state; following it naively would loop forever |
 | Path IDs | `url.PathEscape` and an empty-ID check; `Transfers.Get` rejects `"balance"` | Avoids hitting the balance route by accident |
@@ -287,8 +301,9 @@ Build order: transport + errors + types → charges (the full lifecycle) → web
 
 The OpenAPI file closed the schema gaps: payment-method shapes, the O’mari OTP field, line items, the `cs_` prefix, result ordering and error statuses. What remains is behaviour neither source pins down, and disagreements between them. Each item needs a test-mode check or an answer from team@payonify.com.
 
-- [ ] O'mari confirm with an OTP: the schema marks `omari.mobile_number` required, but the confirm example sends only `otp`. The SDK follows the example; 2.4 checks it live.
-- [ ] Does `GET /v1/charges` ignore an unknown `status` or `currency` filter, or return 422? The SDK refuses unknown values either way; 2.4 checks it live.
+- [ ] O'mari confirm with an OTP: the schema marks `omari.mobile_number` required, but the confirm example sends only `otp`. The SDK follows the example. Not checked yet: O'mari isn't enabled on Keith's test project (422 `invalid_payment_method`).
+- [x] Unknown `status` or `currency` filter: 200 with an empty list, no 422 (live, 2026-12-19). The SDK refuses unknown values.
+- [ ] Is `failure_code` ever set on `Charges.Get`? Live it stayed `""` even 10 s after `failed`, while the `charge.failed` webhook carried `payment_failed`. Ask team@payonify.com.
 - [ ] Why the publishable key travels with the secret on server calls, and which calls a publishable key alone may make (`client_secret` is “for the frontend”, but no client endpoint is documented).
 - [ ] `idempotency_error` and `rate_limit_error` appear on the errors page but not in the spec’s error-type enum. What status does an idempotency conflict return (the Node SDK assumes 409)?
 - [ ] The pagination examples still show `has_next_page: true` with `end_cursor: null`. Bug, or a real last-page state?

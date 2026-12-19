@@ -98,7 +98,8 @@ var statusFilters = []ChargeStatus{
 	ChargeStatusPending, ChargeStatusSucceeded, ChargeStatusFailed, ChargeStatusCancelled,
 }
 
-// The list endpoint silently ignores a filter it doesn't know, so these sets are closed.
+// The list endpoint answers an unknown filter value with 200 and an empty list (seen live 2026-12-19),
+// which reads as "no charges". So these sets are closed.
 func (p ChargeListParams) validate() []Problem {
 	out := p.ListParams.validate()
 	out = append(out, p.StartDate.validate("start_date")...)

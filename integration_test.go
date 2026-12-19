@@ -174,10 +174,15 @@ func TestLiveEcoCashFails(t *testing.T) {
 	c := liveClient(t)
 	ch := mustCreate(t, c, "ecocash-fail", EcoCash("771111113"), true)
 	got := waitStatus(t, c, ch.ID, ChargeStatusFailed)
-	if got.FailureCode == "" {
-		t.Error("FailureCode is empty on a failed charge")
+	note(t, "EcoCash 771111113 failed; on first sight code %q, reason %q", got.FailureCode, got.FailureReason)
+	// The first live run (2026-12-19) saw an empty failure_code from Get while the charge.failed webhook
+	// carried "payment_failed". Look again later to tell "filled in late" from "never on Get".
+	time.Sleep(10 * time.Second)
+	again, err := c.Charges.Get(ctx(t), ch.ID)
+	if err != nil {
+		t.Fatalf("Get again: %v", err)
 	}
-	note(t, "EcoCash 771111113 failed with code %q, reason %q", got.FailureCode, got.FailureReason)
+	note(t, "EcoCash 771111113 10 s later: code %q, reason %q", again.FailureCode, again.FailureReason)
 }
 
 func TestLiveOneMoneySucceeds(t *testing.T) {
@@ -367,6 +372,11 @@ func TestLiveList(t *testing.T) {
 func TestLiveUnknownFilterProbe(t *testing.T) {
 	t.Parallel()
 	c := liveClient(t)
+	// A baseline with no filter tells "applied, matched nothing" from "ignored, returned everything".
+	var all List[Charge]
+	if _, err := c.request(ctx(t), "probe", http.MethodGet, "/charges", url.Values{"first": {"5"}}, nil, &all, nil); err != nil {
+		t.Fatalf("baseline list: %v", err)
+	}
 	for _, q := range []url.Values{
 		{"status": {"bogus_status"}, "first": {"5"}},
 		{"currency": {"eur"}, "first": {"5"}},
@@ -386,7 +396,13 @@ func TestLiveUnknownFilterProbe(t *testing.T) {
 		for _, ch := range out.Data {
 			statuses = append(statuses, ch.Status)
 		}
-		note(t, "filter %s: ignored: returned %d charges with statuses %v", name, len(out.Data), statuses)
+		verdict := "ignored"
+		if len(out.Data) == 0 && len(all.Data) > 0 {
+			verdict = "applied silently, matched nothing"
+		} else if len(all.Data) == 0 {
+			verdict = "inconclusive: the project has no charges"
+		}
+		note(t, "filter %s: 200, %s: returned %d charges (baseline %d) with statuses %v", name, verdict, len(out.Data), len(all.Data), statuses)
 	}
 }
 
