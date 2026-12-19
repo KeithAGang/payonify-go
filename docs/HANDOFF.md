@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-19, after 1.2c was committed on branch `section-1-core`.
+Last updated: 2026-12-19, after 1.3 was committed on branch `section-1-core`.
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -67,12 +67,13 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 1.1 Shared types | Done (2026-12-19). Brief: `docs/tasks/1.1-shared-types.md`. `Currency`, `Amount`, `Bool` (livemode, accepts strings or bools), `Timestamp` (`struct{ time.Time }`, Unix seconds, UTC, zero encodes as `null`), `Metadata` (at most 5 keys), `Date` (a calendar day in UTC+2, with `DateOf`). The validators return `[]Problem`. 77 production lines. Both fuzzers ran clean for 30 s. |
 | 1.2b Formatter | Done (2026-12-19). Brief: `docs/tasks/1.2b-error-format.md`. `%+v` prints a rustc-style block (15 golden files in `testdata/errors/`), `LogValue()` feeds slog, and the no-leak test covers every verb and slog text and JSON. **Logs never carry response bodies or a `Problem.Got`**, because those can hold customers' personal data (tightened in review). Known: wrapping with `%w` loses `%+v` and `LogValue`; 1.6's example should show `errors.AsType` first. 206 production lines. |
 | 1.2c Hints and codes | Done (2026-12-19). Brief: `docs/tasks/1.2c-codes-and-hints.md`. All 38 codes are consts in `codes.go`, each with a hint or a deliberate "no hint". `newAPIError` attaches the hint. Transport and decode errors carry fixed hints in `%+v`. A chain of tests keeps the spec = `testdata/error_codes.txt` = consts = hint keys; a new upstream code fails `check.sh`. |
-| 1.3 Client | Next |
+| 1.3 Client | Done (2026-12-19). Brief: `docs/tasks/1.3-client.md`. `New(pk, sk, opts...)` refuses missing, whitespace-tainted, swapped, malformed or mixed-mode keys. Options: `WithBaseURL` (https only; http just for localhost), `WithHTTPClient`, `WithMaxRetries` (0 to 10), `WithAttemptTimeout` (1 s to 10 min), `WithUserAgent`. The secret key is a `secret` type that prints `[redacted]`, and `Client`/`config` print only the mode and base URL; seven security mutations were each caught. `Client` holds `*config`; `Mode()` reports test or live. Note for 1.4: a base URL may carry a path. 167 production lines. |
+| 1.4 Transport | Next: 1.4a request building |
 | Sections 2 to 7 | Not started |
 
 ## Next step
 
-Task 1.3: `client.go` (`New`, key checks, options, no key in any output).
+Task 1.4a: request building in `transport.go` (URL, query, JSON body, Basic auth, headers, one UUIDv4 `Idempotency-Key` per POST, `WithIdempotencyKey`). Then 1.4b responses, 1.4c retries (synctest), 1.4d path IDs.
 
 Settled in the 0.2 grilling:
 - MIT licence.
@@ -96,4 +97,4 @@ Settled in the 0.2 grilling:
 
 ## Prompt for a fresh session
 
-> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: continue Section 1 on branch section-1-core with task 1.3.
+> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: continue Section 1 on branch section-1-core with task 1.4a.
