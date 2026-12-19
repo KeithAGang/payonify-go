@@ -3,6 +3,7 @@ package payonify
 import (
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -46,6 +47,7 @@ type config struct {
 	maxRetries     int
 	attemptTimeout time.Duration
 	userAgent      string
+	jitter         func(max time.Duration) time.Duration // full jitter for retry waits; tests replace it
 }
 
 // Format keeps the key out even when a config is printed directly: fmt cannot call secret's Format
@@ -68,6 +70,12 @@ func New(publishableKey, secretKey string, opts ...Option) (*Client, error) {
 		baseURL: "https://api.payonify.com", doer: &http.Client{},
 		maxRetries: 2, attemptTimeout: 30 * time.Second,
 		userAgent: "payonify-go/" + Version + " " + runtime.Version(),
+		jitter: func(d time.Duration) time.Duration {
+			if d <= 0 {
+				return 0
+			}
+			return rand.N(d)
+		},
 	}
 	if strings.HasPrefix(publishableKey, "pk_live_") {
 		cfg.mode = ModeLive
