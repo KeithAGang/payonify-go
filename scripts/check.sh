@@ -22,20 +22,32 @@ if [ -n "$unformatted" ]; then
   exit 1
 fi
 
-echo "==> vet"
-go vet ./...
+# vet, staticcheck, test and tidy for one module directory ($1). Coverage is root only.
+module_checks() {
+  local dir=$1 cover=()
+  [ "$dir" = . ] && cover=(-coverprofile=coverage.out)
+  echo "==> vet ($dir)"
+  (cd "$dir" && go vet ./...)
 
-echo "==> staticcheck"
-go run "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}" ./...
+  echo "==> staticcheck ($dir)"
+  (cd "$dir" && go run "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}" ./...)
 
-echo "==> test"
-go test -race -shuffle=on -count=1 -coverprofile=coverage.out ./...
-go tool cover -func=coverage.out | tail -n 1
+  echo "==> test ($dir)"
+  (cd "$dir" && go test -race -shuffle=on -count=1 "${cover[@]}" ./...)
+  if [ "$dir" = . ]; then
+    go tool cover -func=coverage.out | tail -n 1
+  fi
 
-echo "==> tidy"
-go mod tidy -diff
+  echo "==> tidy ($dir)"
+  (cd "$dir" && go mod tidy -diff)
+}
 
-echo "==> govulncheck"
-go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
+module_checks .
+module_checks contract
+
+for dir in . contract; do
+  echo "==> govulncheck ($dir)"
+  (cd "$dir" && go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...)
+done
 
 echo "all checks passed"

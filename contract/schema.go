@@ -1,0 +1,213 @@
+// Package contract checks hand-written Go types against Payonify's OpenAPI spec.
+package contract
+
+import (
+	"fmt"
+	"maps"
+	"os"
+	"reflect"
+	"slices"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+const refPrefix = "#/components/schemas/"
+
+// Spec holds components.schemas from the OpenAPI file.
+type Spec struct {
+	Schemas map[string]*Schema
+}
+
+// Schema is the part of a JSON schema the checker reads.
+type Schema struct {
+	Ref                  string             `yaml:"$ref"`
+	Type                 any                `yaml:"type"`
+	AnyOf                []*Schema          `yaml:"anyOf"`
+	Properties           map[string]*Schema `yaml:"properties"`
+	Items                *Schema            `yaml:"items"`
+	AdditionalProperties any                `yaml:"additionalProperties"`
+}
+
+// LoadSpec reads the OpenAPI file at path.
+func LoadSpec(path string) (*Spec, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Components struct {
+			Schemas map[string]*Schema `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	return &Spec{Schemas: doc.Components.Schemas}, nil
+}
+
+// is reports whether the schema's type is, or lists, want.
+func (s *Schema) is(want string) bool {
+	switch t := s.Type.(type) {
+	case string:
+		return t == want
+	case []any:
+		return slices.Contains(t, any(want))
+	}
+	return false
+}
+
+// diffSchema lists every disagreement between v and the named schema, sorted and unique.
+func diffSchema(sp *Spec, name string, v any) []string {
+	root := sp.Schemas[name]
+	if root == nil {
+		return []string{fmt.Sprintf("no schema %q in spec", name)}
+	}
+	d := &differ{sp: sp, out: map[string]bool{}}
+	t := reflect.TypeOf(v)
+	if t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t == nil || t.Kind() != reflect.Struct {
+		d.add("%s: unsupported schema shape: Go value is %v, not a struct", name, t)
+	} else {
+		d.walk(name, root, t, "", nil)
+		d.floats(name, t, nil)
+	}
+	return slices.Sorted(maps.Keys(d.out))
+}
+
+type differ struct {
+	sp  *Spec
+	out map[string]bool
+}
+
+func (d *differ) add(format string, args ...any) { d.out[fmt.Sprintf(format, args...)] = true }
+
+// resolve follows $ref and single-branch anyOf until it reaches a schema with a body.
+func (d *differ) resolve(path string, s *Schema) *Schema {
+	if s.Ref != "" {
+		next := d.sp.Schemas[strings.TrimPrefix(s.Ref, refPrefix)]
+		if !strings.HasPrefix(s.Ref, refPrefix) || next == nil {
+			d.add("%s: unsupported schema shape: ref %q", path, s.Ref)
+			return nil
+		}
+		return d.resolve(path, next)
+	}
+	if len(s.AnyOf) > 0 {
+		live := slices.DeleteFunc(slices.Clone(s.AnyOf), func(b *Schema) bool { return b.is("null") })
+		if len(live) != 1 {
+			d.add("%s: unsupported schema shape: anyOf with %d non-null branches", path, len(live))
+			return nil
+		}
+		return d.resolve(path, live[0])
+	}
+	return s
+}
+
+// walk compares schema s with Go type t. goName and goType name the field that holds t, for messages.
+func (d *differ) walk(path string, s *Schema, t reflect.Type, goName string, goType reflect.Type) {
+	if s = d.resolve(path, s); s == nil {
+		return
+	}
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if goType == nil {
+		goType = t
+	}
+	switch {
+	case s.is("array") && s.Items != nil:
+		if t.Kind() == reflect.Slice || t.Kind() == reflect.Array {
+			d.walk(path+"[]", s.Items, t.Elem(), goName, goType)
+		} else if it := d.resolve(path, s.Items); it != nil && it.Properties != nil {
+			d.add("%s: spec has a nested object, Go field %s is %v", path, goName, goType)
+		}
+	case s.is("object") || s.Properties != nil:
+		hasProps, hasAdd := s.Properties != nil, s.AdditionalProperties != nil
+		switch {
+		case hasProps == hasAdd:
+			d.add("%s: unsupported schema shape: object needs exactly one of properties and additionalProperties", path)
+		case hasProps && t.Kind() != reflect.Struct:
+			d.add("%s: spec has a nested object, Go field %s is %v", path, goName, goType)
+		case hasProps:
+			d.diffStruct(path, s.Properties, t)
+		}
+	}
+}
+
+func (d *differ) diffStruct(path string, props map[string]*Schema, t reflect.Type) {
+	byName := map[string]reflect.StructField{}
+	for _, f := range fieldsOf(t) {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		switch {
+		case name == "":
+			d.add("%s.%s: Go field has no json tag", path, f.Name)
+		case props[name] == nil:
+			d.add("%s.%s: Go field %s is not in spec", path, name, f.Name)
+		default:
+			byName[name] = f
+		}
+	}
+	for name, ps := range props {
+		if f, ok := byName[name]; ok {
+			d.walk(path+"."+name, ps, f.Type, f.Name, f.Type)
+		} else {
+			d.add("%s.%s: in spec, no Go field", path, name)
+		}
+	}
+}
+
+// floats reports every float field reachable from struct type t, whatever the schema says.
+func (d *differ) floats(path string, t reflect.Type, stack []reflect.Type) {
+	if slices.Contains(stack, t) {
+		return
+	}
+	stack = append(stack, t)
+	for _, f := range fieldsOf(t) {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name == "" {
+			name = f.Name
+		}
+		fpath := path + "." + name
+		for ft := f.Type; ; ft = ft.Elem() {
+			switch ft.Kind() {
+			case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Map:
+				if ft.Kind() == reflect.Slice || ft.Kind() == reflect.Array {
+					fpath += "[]"
+				}
+				continue
+			case reflect.Float32, reflect.Float64:
+				d.add("%s: Go field %s is %v; floats are not allowed (money is int64 minor units)", path, f.Name, f.Type)
+			case reflect.Struct:
+				d.floats(fpath, ft, stack)
+			}
+			break
+		}
+	}
+}
+
+// fieldsOf returns the exported fields encoding/json would see, flattening untagged embedded structs.
+func fieldsOf(t reflect.Type) []reflect.StructField {
+	var out []reflect.StructField
+	for f := range t.Fields() {
+		tag := f.Tag.Get("json")
+		name, _, _ := strings.Cut(tag, ",")
+		if tag == "-" {
+			continue
+		}
+		if ft := f.Type; f.Anonymous && name == "" {
+			if ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
+			if ft.Kind() == reflect.Struct {
+				out = append(out, fieldsOf(ft)...)
+				continue
+			}
+		}
+		if f.IsExported() {
+			out = append(out, f)
+		}
+	}
+	return out
+}

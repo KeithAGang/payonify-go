@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-18, after 0.4 was committed (`7602eef`).
+Last updated: 2026-12-19, after 0.5 was committed.
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -33,7 +33,7 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | Module path | `github.com/keithgang/payonify-go` |
 | Go floor | `go 1.26` until about May 2027. Use `encoding/json` v1 for now, kept behind one file so the later move to json/v2 stays small. |
 | Runtime dependencies | None |
-| Test dependencies | Root module: standard library only. The OpenAPI contract test lives in a nested module `contract/` (its own `go.mod` with a `replace ../`), which may use a YAML parser and `go-cmp`. |
+| Test dependencies | Root module: standard library only. The nested module `contract/` holds the OpenAPI contract tests. Its only dependency is `go.yaml.in/yaml/v3 v3.0.6`. go-cmp was dropped; add it only when a test needs struct diffs. |
 | HTTP | Accept a `Doer` interface. The 30 s timeout applies per attempt, through a context. |
 | Errors | rustc-level clarity, with five error types: `ConfigError`, `ValidationError`, `Error`, `TransportError`, `DecodeError`. See "Error design" in `docs/PLAN.md`. |
 | Webhook receiver | webhook.site for now; our own receiver behind cloudflared in Section 3 |
@@ -58,14 +58,14 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 0.2 Layout | Done (2026-12-18), commit `a9c31a3`. Keith reviewed the walkthrough and chose to skip the explain-back for this scaffolding. |
 | 0.3 `go.mod` and `doc.go` | Done (2026-12-18), commit `8efe244`. Vet and build pass. |
 | 0.4 `scripts/check.sh` | Done (2026-12-18), commit `7602eef`. Brief: `docs/tasks/0.4-check-sh.md`. All 12 planted-fault cases behaved as listed. Case 9 (offline) used a variant: the module proxy was served from the local cache and only `vuln.go.dev` was blocked, because blocking all HTTPS fails earlier, at staticcheck. |
-| 0.5 Contract harness in `contract/` | Not started |
+| 0.5 Contract harness in `contract/` | Done (2026-12-19). Brief: `docs/tasks/0.5-contract-harness.md`. `checkSchema(t, spec, "Name", T{})` compares names only (both directions, exact case, every field tagged), plus a no-floats rule. The spec's sha256 is pinned to `api/README.md`. `check.sh` runs vet, staticcheck, test, tidy and govulncheck for `.` and `contract`. `schema.go` is 188 production lines, over the 150 budget, and Keith accepted that. **Known snag:** `Transfer.metadata` is a bare `type: object` (no properties, no additionalProperties), so the harness reports it as an unsupported shape. Decide in Section 5, probably by treating it as a free-form map. Type checking (int64, nullability, `omitempty`) is a later task, once the Section 1 types exist. |
 | 0.6 webhook.site URL | Not started. Needs Keith's OK, because it's an external action. |
 | 0.7 Live webhook signature check | Not started. Needs the webhook secret: **tell Keith when we reach it** (see "Open items"). |
 | Sections 1 to 7 | Not started |
 
 ## Next step
 
-Grill task 0.5, the contract harness in `contract/`, with Keith. It is the first task that adds third-party code: a YAML parser (`go.yaml.in/yaml/v3`) and `go-cmp`, in the nested module only. Check advisories (OSV) before adding them. 0.5 must also add a required `contract/` step to `scripts/check.sh`, run on the same Go 1.26.12.
+Keith wants to start the SDK build. First, model the domain (an ERD of the Payonify resources and how they link, plus a glossary) with `mattpocock-skills:domain-modeling`. Then grill Section 1. 0.6 and 0.7 (webhook.site and the live signature check) can wait until just before Section 3.
 
 Settled in the 0.2 grilling:
 - MIT licence.
@@ -89,4 +89,4 @@ Settled in the 0.2 grilling:
 
 ## Prompt for a fresh session
 
-> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: grill task 0.5 with me using the mattpocock-skills:grilling skill before writing any brief or code.
+> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: model the domain, then grill Section 1, with me using the mattpocock-skills:grilling skill before writing any brief or code.
