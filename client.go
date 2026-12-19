@@ -52,10 +52,14 @@ type config struct {
 
 // Format keeps the key out even when a config is printed directly: fmt cannot call secret's Format
 // on an unexported field.
-func (c config) Format(s fmt.State, _ rune) { Client{&c}.Format(s, 'v') }
+func (c config) Format(s fmt.State, _ rune) { Client{cfg: &c}.Format(s, 'v') }
 
-// Client is the front door to the API. It holds only a pointer, and it prints without the keys.
-type Client struct{ cfg *config }
+// Client is the front door to the API. It holds the config behind a pointer and the resource services,
+// and it prints without the keys. A Client and its services are safe for concurrent use.
+type Client struct {
+	cfg     *config
+	Charges *ChargeService
+}
 
 // Option changes one setting of a client. It returns a *ConfigError if the value is bad.
 type Option func(*config) error
@@ -85,7 +89,9 @@ func New(publishableKey, secretKey string, opts ...Option) (*Client, error) {
 			return nil, err
 		}
 	}
-	return &Client{cfg: cfg}, nil
+	c := &Client{cfg: cfg}
+	c.Charges = &ChargeService{c: c}
+	return c, nil
 }
 
 func checkKeys(pk, sk string) error {

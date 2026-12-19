@@ -1,0 +1,110 @@
+package payonify
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+)
+
+// ChargeService makes the charge calls. Get it from Client.Charges. It is safe for concurrent use.
+type ChargeService struct{ c *Client }
+
+// refuse returns a *ValidationError for op when there are problems, and nil otherwise.
+func refuse(op string, problems ...[]Problem) error {
+	var all []Problem
+	for _, p := range problems {
+		all = append(all, p...)
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	return &ValidationError{Op: op, Problems: all}
+}
+
+// Create makes a charge (POST /v1/charges). Nothing is sent if params is nil or has a problem.
+//
+// Money warning: retries inside this one call reuse one Idempotency-Key, so they are safe. Separate calls
+// are not. If Create returns a *TransportError, a 5xx *Error or a *DecodeError after a 2xx, the charge may
+// already exist, and calling Create again without a key gets a fresh key and can charge twice. Pass your
+// own WithIdempotencyKey, made from your order ID, and reuse it on every retry of the same payment.
+func (s *ChargeService) Create(ctx context.Context, params *ChargeCreateParams, opts ...RequestOption) (*Charge, error) {
+	const op = "Charges.Create"
+	if params == nil {
+		return nil, refuse(op, []Problem{{Param: "params", Rule: "is required"}})
+	}
+	if err := refuse(op, params.validate()); err != nil {
+		return nil, err
+	}
+	return s.charge(ctx, op, http.MethodPost, "/charges", params, opts)
+}
+
+// Confirm adds a payment method to a charge and confirms it (POST /v1/charges/{id}/confirm). A nil params
+// counts as empty, so it fails because the payment method is required.
+//
+// Money warning: retries inside this one call reuse one Idempotency-Key, so they are safe. Separate calls
+// are not. If Confirm returns a *TransportError, a 5xx *Error or a *DecodeError after a 2xx, the payment
+// may already have started, and calling Confirm again without a key gets a fresh key. Pass your own
+// WithIdempotencyKey, made from your order ID, and reuse it on every retry of the same payment.
+func (s *ChargeService) Confirm(ctx context.Context, id string, params *ChargeConfirmParams, opts ...RequestOption) (*Charge, error) {
+	const op = "Charges.Confirm"
+	if params == nil {
+		params = &ChargeConfirmParams{}
+	}
+	eid, idProblems := pathID("id", prefixCharge, id)
+	if err := refuse(op, idProblems, params.validate()); err != nil {
+		return nil, err
+	}
+	return s.charge(ctx, op, http.MethodPost, "/charges/"+eid+"/confirm", params, opts)
+}
+
+// Cancel cancels a charge (POST /v1/charges/{id}/cancel). A nil params sends an empty object.
+func (s *ChargeService) Cancel(ctx context.Context, id string, params *ChargeCancelParams, opts ...RequestOption) (*Charge, error) {
+	const op = "Charges.Cancel"
+	if params == nil {
+		params = &ChargeCancelParams{}
+	}
+	eid, idProblems := pathID("id", prefixCharge, id)
+	if err := refuse(op, idProblems, params.validate()); err != nil {
+		return nil, err
+	}
+	return s.charge(ctx, op, http.MethodPost, "/charges/"+eid+"/cancel", params, opts)
+}
+
+// Get fetches one charge (GET /v1/charges/{id}).
+func (s *ChargeService) Get(ctx context.Context, id string, opts ...RequestOption) (*Charge, error) {
+	const op = "Charges.Get"
+	eid, idProblems := pathID("id", prefixCharge, id)
+	if err := refuse(op, idProblems); err != nil {
+		return nil, err
+	}
+	return s.charge(ctx, op, http.MethodGet, "/charges/"+eid, nil, opts)
+}
+
+// List fetches one page of charges (GET /v1/charges). A nil params lists with no filters.
+func (s *ChargeService) List(ctx context.Context, params *ChargeListParams, opts ...RequestOption) (*List[Charge], error) {
+	const op = "Charges.List"
+	if params == nil {
+		params = &ChargeListParams{}
+	}
+	if err := refuse(op, params.validate()); err != nil {
+		return nil, err
+	}
+	var out List[Charge]
+	last, err := s.c.request(ctx, op, http.MethodGet, "/charges", params.values(), nil, &out, opts)
+	if err != nil {
+		return nil, err
+	}
+	out.LastResponse = last
+	return &out, nil
+}
+
+// charge sends one charge call and decodes the answer. Errors come back as request gave them.
+func (s *ChargeService) charge(ctx context.Context, op, method, path string, params any, opts []RequestOption) (*Charge, error) {
+	var out Charge
+	last, err := s.c.request(ctx, op, method, path, url.Values(nil), params, &out, opts)
+	if err != nil {
+		return nil, err
+	}
+	out.LastResponse = last
+	return &out, nil
+}

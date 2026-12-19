@@ -1,8 +1,12 @@
 package payonify_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"time"
 
 	"github.com/keithgang/payonify-go"
@@ -88,4 +92,28 @@ func ExampleDateOf() {
 	fmt.Println(payonify.DateOf(t))
 	// Output:
 	// 2026-12-19
+}
+
+// Create a charge with your own idempotency key, made from your order ID. If the call fails and you
+// try again, reuse the same key so the customer is never charged twice.
+func ExampleChargeService_Create() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"id":"ch_123","object":"charge","status":"requires_authorization","amount":{"value":1000,"currency":"usd"}}`)
+	}))
+	defer srv.Close()
+	c, err := payonify.New("pk_test_example", "sk_test_example", payonify.WithBaseURL(srv.URL))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	ch, err := c.Charges.Create(context.Background(), &payonify.ChargeCreateParams{
+		Amount: 1000, Currency: payonify.CurrencyUSD, Source: payonify.SourceWeb,
+		PaymentMethod: payonify.EcoCash("0772 111 111"), Confirm: true,
+	}, payonify.WithIdempotencyKey("order-1042"))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(ch.ID, ch.Status)
+	// Output: ch_123 requires_authorization
 }
