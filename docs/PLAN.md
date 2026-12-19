@@ -178,7 +178,7 @@ Nothing gets built that no section asks for. Open behaviour questions go into SP
     - **Tests**: run inside `synctest.Test` with an in-memory scripted fake `Doer`, so fake time makes them instant and deterministic. Real sockets don't count as durably blocked; confirm that with `go doc testing/synctest`. Wire-format tests use `httptest.Server`.
   - **d. Path IDs**: `pathID(prefix, id)` rejects an empty ID or a wrong prefix, then applies `url.PathEscape`. Section 5 reuses it for the `Transfers.Get("balance")` guard.
 - **1.5 `list.go` (types only)**
-  - **`ListParams`**: First, After, Last, Before; page size 1 to 100; `first` and `last` are mutually exclusive; `after` needs `first` and `before` needs `last`.
+  - **`ListParams`**: First, After, Last, Before; page size 1 to 100; `first` and `last` are mutually exclusive, as are `after` and `before`, `after` with `last`, and `before` with `first`. `after` or `before` alone is allowed, because the API applies its default page size (changed 2026-12-19 from "after needs first").
   - **Response types**: `Paging` and `List[T]`. The `All()` iterator waits until section 6.
 - **1.6 `example_test.go`**: runnable godoc examples for `New` and for error handling, which double as executable documentation.
 - **Exit**:
