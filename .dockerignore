@@ -1,0 +1,4 @@
+.env*
+webhooks/
+.git
+live.out

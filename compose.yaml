@@ -1,0 +1,19 @@
+# Keith's dashboard tunnel routes its public hostname to http://receiver:8787.
+# Start with: docker compose up -d --build
+services:
+  receiver:
+    build: { context: ., dockerfile: Dockerfile.receiver }
+    user: "1000:1000" # Keith's uid/gid, so the bind mount is writable
+    environment:
+      RECEIVER_PATH_TOKEN: ${RECEIVER_PATH_TOKEN:?set RECEIVER_PATH_TOKEN in .env}
+      WEBHOOK_DIR: /data
+    volumes: ["./webhooks:/data"]
+    ports: ["127.0.0.1:8787:8787"] # local curl tests only; the tunnel reaches it over the compose network
+    restart: unless-stopped
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.2
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?set CLOUDFLARE_TUNNEL_TOKEN in .env}
+    depends_on: [receiver]
+    restart: unless-stopped
