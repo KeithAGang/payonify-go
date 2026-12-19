@@ -37,7 +37,7 @@ We go one section at a time. Each section breaks into small tasks. Every task is
 | Type | When | Notes |
 | --- | --- | --- |
 | `*ConfigError` | `New` / options are wrong (missing key, bad prefix, test/live mismatch, bad base URL) | Shows only the key's prefix (`sk_live_…`), never the key |
-| `*ValidationError` | client-side check failed, request **never sent** | `Op, Param, Rule, Got, Hint`. Several failures are reported together (`Unwrap() []error`, like rustc listing every error at once), not just the first one |
+| `*ValidationError` | client-side check failed, request **never sent** | `Op` plus `Problems []Problem`, each `{Param, Rule, Got, Hint}`. Every failure comes back in one value, like rustc listing every error at once (settled 2026-12-19, replacing the earlier `Unwrap() []error` idea) |
 | `*Error` | API returned non-2xx | `Op, Method, Path, HTTPStatus, Type, Code, Message, Param, DocURL, RequestID, Attempts`, plus a `Hint` looked up from the code |
 | `*TransportError` | network failure or timeout after all retries | Says how many attempts ran. Tells apart three cases: the 30 s per-attempt timeout, the caller's ctx being cancelled, and a connection error. Wraps the cause, so `errors.Is(err, context.DeadlineExceeded)` works |
 | `*DecodeError` | 2xx response, but the body doesn't match our struct (shape drift) | Field path, expected type, a truncated snippet of the body, and the request ID |
@@ -135,6 +135,8 @@ Nothing gets built that no section asks for. Open behaviour questions go into SP
   - Record the result in the SPEC. Secrets never go in chat, commits or the plan.
 
 ## Section 1: Transport, errors, shared types (detailed)
+
+**Order (settled 2026-12-19):** 1.2a first, then 1.1, 1.2b, 1.2c, 1.3, 1.4, 1.5, 1.6. The 1.1 types report broken rules as `*ValidationError`, so the error types come first. Also settled for 1.1: `Timestamp` is `struct{ time.Time }` in UTC, marshals back to Unix seconds, and is `*Timestamp` when nullable. `Date` is a calendar date `{Year, Month, Day}`, with `DateOf(t)` converting an instant to its UTC+2 day. An impossible date is a `ValidationError`.
 
 - **1.1 `types.go`**
   - **`Currency`**: typed string; `CurrencyUSD`, `CurrencyZWG`; unknown values decode fine.

@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-19, after 0.5 was committed.
+Last updated: 2026-12-19, after 1.2a was committed on branch `section-1-core`.
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -62,11 +62,14 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 0.5 Contract harness in `contract/` | Done (2026-12-19). Brief: `docs/tasks/0.5-contract-harness.md`. `checkSchema(t, spec, "Name", T{})` compares names only (both directions, exact case, every field tagged), plus a no-floats rule. The spec's sha256 is pinned to `api/README.md`. `check.sh` runs vet, staticcheck, test, tidy and govulncheck for `.` and `contract`. `schema.go` is 188 production lines, over the 150 budget, and Keith accepted that. **Known snag:** `Transfer.metadata` is a bare `type: object` (no properties, no additionalProperties), so the harness reports it as an unsupported shape. Decide in Section 5, probably by treating it as a free-form map. Type checking (int64, nullability, `omitempty`) is a later task, once the Section 1 types exist. |
 | 0.6 webhook.site URL | Not started. Needs Keith's OK, because it's an external action. |
 | 0.7 Live webhook signature check | Not started. Needs the webhook secret: **tell Keith when we reach it** (see "Open items"). |
-| Sections 1 to 7 | Not started |
+| Section 1 order | 1.2a, 1.1, 1.2b, 1.2c, 1.3, 1.4, 1.5, 1.6 (settled 2026-12-19; see PLAN) |
+| 1.2a Error types | Done (2026-12-19), on `section-1-core`. Brief: `docs/tasks/1.2a-error-types.md`. Five types: `ConfigError`, `ValidationError` (`Op` plus `Problems []Problem`), `Error`, `TransportError`, `DecodeError`, with one-line `Error()` messages, `IsCode`, `IsNotFound` and `IsInvalidParam`. `json.go` is the only `encoding/json` importer. In review, `redactKey` was tightened to show only a known key prefix, because the first rule leaked up to 7 characters of a malformed key. 180 production lines. Keith chose to skip the explain-back. |
+| 1.1 Shared types | Next |
+| Sections 2 to 7 | Not started |
 
 ## Next step
 
-The domain model is done: `GLOSSARY.md` holds the ERD and the terms, settled 2026-12-19. Go names mirror Payonify's wire names (for example `ApplicationFeeAmount`). Grill Section 1 on its own branch, `section-1-core`. 0.6 and 0.7 (webhook.site and the live signature check) can wait until just before Section 3.
+Task 1.1, `types.go`, is already grilled; the decisions are in PLAN's Section 1 note. Write its brief, get Keith's OK on the test list, and hand it to a Sonnet subagent.
 
 Settled in the 0.2 grilling:
 - MIT licence.
@@ -90,4 +93,4 @@ Settled in the 0.2 grilling:
 
 ## Prompt for a fresh session
 
-> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: grill Section 1, task 1.1 first, with me using the mattpocock-skills:grilling skill before writing any brief or code.
+> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: continue Section 1 on branch section-1-core with task 1.1 (already grilled; see PLAN's Section 1 note).
