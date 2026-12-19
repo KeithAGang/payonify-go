@@ -1,0 +1,2 @@
+payonify: Charges.Get failed: 502 with a non-JSON body
+   = body: <html><body>Bad Gateway</body></html>

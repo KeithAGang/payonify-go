@@ -1,0 +1,4 @@
+payonify: New: invalid config
+  --> field: secret key
+   = rule: must start with sk_test_ or sk_live_
+   = got: "sk_…"

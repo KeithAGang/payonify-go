@@ -1,0 +1,208 @@
+package payonify
+
+import (
+	"bytes"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files in testdata/errors")
+
+func goldenCases() map[string]error {
+	return map[string]error{
+		"api_error_full": &Error{
+			Op: "Charges.Create", Method: "POST", Path: "/v1/charges", HTTPStatus: 422,
+			Type: ErrorTypeInvalidRequest, Code: CodeParameterInvalid,
+			Message: "amount must be positive", Param: "amount",
+			DocURL: "https://docs.payonify.example/errors#parameter_invalid", RequestID: "req_123",
+			Attempts: 3, Hint: "send the amount in minor units, greater than 0", Body: `{"error":"x"}`,
+		},
+		"api_error_code_only": &Error{Op: "Charges.Get", HTTPStatus: 404, Code: CodeResourceMissing},
+		"api_error_non_json": &Error{
+			Op: "Charges.Get", HTTPStatus: 502, Body: "<html><body>Bad Gateway</body></html>",
+		},
+		"api_error_empty_body":             &Error{Op: "Charges.Get", HTTPStatus: 500},
+		"api_error_attempts_no_request_id": &Error{Op: "Charges.Get", HTTPStatus: 503, Attempts: 1},
+		"validation_one": &ValidationError{Op: "Charges.Create", Problems: []Problem{
+			{Param: "amount", Rule: "must be greater than 0", Got: "-5"},
+		}},
+		"validation_many": &ValidationError{Op: "Charges.Create", Problems: []Problem{
+			{Param: "amount", Rule: "must be greater than 0", Got: "-5", Hint: "use minor units"},
+			{Param: "currency", Rule: "is required"},
+			{Param: "payment_method.mobile_money.ecocash.mobile_number", Rule: "must be 9 digits in local form", Got: "0771"},
+		}},
+		"validation_no_op": &ValidationError{Problems: []Problem{
+			{Param: "amount", Rule: "must be greater than 0", Got: "0"},
+		}},
+		"validation_no_problems": &ValidationError{Op: "Charges.Create"},
+		"config_key":             keyErr("secret key", "must start with sk_test_ or sk_live_", "sk_xxsecret"),
+		"config_no_got":          configErr("secret key", "is required", ""),
+		"transport_timeout_one_attempt": &TransportError{
+			Op: "Charges.Get", Kind: TransportAttemptTimeout, Attempts: 1, Err: errors.New("context deadline exceeded"),
+		},
+		"transport_canceled": &TransportError{
+			Op: "Charges.Get", Kind: TransportCanceled, Attempts: 2, Err: errors.New("context canceled"),
+		},
+		"decode_field_want_got": &DecodeError{
+			Op: "Charges.Get", Field: "amount", Want: "an integer", Got: "a string",
+			Snippet: `{"amount":"12"}`, Err: errors.New("json: cannot unmarshal string"), RequestID: "req_9",
+		},
+		"decode_cause_only": &DecodeError{Op: "Charges.Get", Err: errors.New("unexpected end of JSON input")},
+	}
+}
+
+func TestGolden(t *testing.T) {
+	for name, err := range goldenCases() {
+		t.Run(name, func(t *testing.T) {
+			got := fmt.Sprintf("%+v", err)
+			path := filepath.Join("testdata", "errors", name+".golden")
+			if *update {
+				if e := os.MkdirAll(filepath.Dir(path), 0o755); e != nil {
+					t.Fatal(e)
+				}
+				if e := os.WriteFile(path, []byte(got), 0o644); e != nil {
+					t.Fatal(e)
+				}
+			}
+			want, e := os.ReadFile(path)
+			if e != nil {
+				t.Fatalf("read golden: %v", e)
+			}
+			if got != string(want) {
+				t.Errorf("%s differs\n got:\n%s\nwant:\n%s", name, got, want)
+			}
+		})
+	}
+}
+
+func verbCases() map[string]struct {
+	err   error
+	field string
+} {
+	return map[string]struct {
+		err   error
+		field string
+	}{
+		"Error":           {&Error{Op: "Charges.Get", HTTPStatus: 404, Code: CodeNotFound, Message: "nope"}, `Message:"nope"`},
+		"ValidationError": {&ValidationError{Op: "Op", Problems: []Problem{{Param: "amount", Rule: "bad"}}}, `Param:"amount"`},
+		"ConfigError":     {configErr("base URL", "must use https", "http://x"), `Field:"base URL"`},
+		"TransportError":  {&TransportError{Op: "Op", Attempts: 2, Err: errors.New("boom")}, `Attempts:2`},
+		"DecodeError":     {&DecodeError{Op: "Op", Field: "amount", Want: "int", Got: "string"}, `Field:"amount"`},
+	}
+}
+
+func TestVerbs(t *testing.T) {
+	for name, tc := range verbCases() {
+		t.Run(name, func(t *testing.T) {
+			want := tc.err.Error()
+			for _, f := range []string{"%v", "%s", "%d"} {
+				if got := fmt.Sprintf(f, tc.err); got != want {
+					t.Errorf("%s = %q, want %q", f, got, want)
+				}
+			}
+			if got, w := fmt.Sprintf("%q", tc.err), strconv.Quote(want); got != w {
+				t.Errorf("%%q = %q, want %q", got, w)
+			}
+			if got := fmt.Sprintf("%#v", tc.err); !strings.Contains(got, tc.field) {
+				t.Errorf("%%#v = %q, want it to contain %q", got, tc.field)
+			}
+		})
+	}
+}
+
+func logLine(t *testing.T, v any) string {
+	t.Helper()
+	var b bytes.Buffer
+	h := slog.NewTextHandler(&b, &slog.HandlerOptions{ReplaceAttr: func(g []string, a slog.Attr) slog.Attr {
+		if len(g) == 0 && (a.Key == slog.TimeKey || a.Key == slog.LevelKey || a.Key == slog.MessageKey) {
+			return slog.Attr{}
+		}
+		return a
+	}})
+	slog.New(h).Info("m", "err", v)
+	return strings.TrimSpace(b.String())
+}
+
+func TestLogValue(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want string
+		not  string
+	}{
+		{"Error", &Error{
+			Op: "Charges.Create", Method: "POST", Path: "/v1/charges", HTTPStatus: 422,
+			Type: ErrorTypeInvalidRequest, Code: CodeParameterInvalid, Message: "bad amount", Param: "amount",
+			DocURL: "https://d/x", RequestID: "req_1", Attempts: 2, Body: "PHONE+263771234567",
+		}, `err.op=Charges.Create err.http_status=422 err.type=invalid_request_error err.code=parameter_invalid err.param=amount err.message="bad amount" err.method=POST err.path=/v1/charges err.doc_url=https://d/x err.request_id=req_1 err.attempts=2`, "PHONE"},
+		{"Error sparse", &Error{Op: "Op", HTTPStatus: 500, Body: "SECRETBODY"}, `err.op=Op err.http_status=500`, "SECRETBODY"},
+		{"ValidationError", &ValidationError{Op: "Charges.Create", Problems: []Problem{
+			{Param: "mobile_number", Rule: "must be 9 digits", Got: "CUSTPHONE0771"}, {Param: "currency", Rule: "is required"},
+		}}, `err.op=Charges.Create err.count=2 err.problems="mobile_number: must be 9 digits; currency: is required"`, "CUSTPHONE"},
+		{"ConfigError", keyErr("secret key", "is invalid", "sk_xxsecret"), `err.field="secret key" err.rule="is invalid" err.got=sk_…`, ""},
+		{"TransportError", &TransportError{Op: "Op", Kind: TransportCanceled, Attempts: 2, Err: errors.New("context canceled")},
+			`err.op=Op err.kind=canceled err.attempts=2 err.cause="context canceled"`, ""},
+		{"DecodeError", &DecodeError{Op: "Op", Field: "amount", Want: "int", Got: "string", Snippet: "CUSTOMERNAME",
+			Err: errors.New("bad"), RequestID: "req_2"},
+			`err.op=Op err.field=amount err.want=int err.got=string err.cause=bad err.request_id=req_2`, "CUSTOMERNAME"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := logLine(t, tt.err)
+			if got != tt.want {
+				t.Errorf("got  %s\nwant %s", got, tt.want)
+			}
+			if tt.not != "" && strings.Contains(got, tt.not) {
+				t.Errorf("log line contains caller or body data %q: %s", tt.not, got)
+			}
+		})
+	}
+}
+
+func TestNoLeakEverywhere(t *testing.T) {
+	const canary = "LEAKCANARY9f3b2"
+	base := keyErr("secret key", "must start with sk_test_ or sk_live_", "sk_test_"+canary)
+	for name, err := range map[string]error{"direct": base, "wrapped": fmt.Errorf("x: %w", base)} {
+		t.Run(name, func(t *testing.T) {
+			outs := []string{}
+			for _, f := range []string{"%v", "%+v", "%#v", "%q", "%s"} {
+				outs = append(outs, fmt.Sprintf(f, err))
+			}
+			var tb, jb bytes.Buffer
+			slog.New(slog.NewTextHandler(&tb, nil)).Info("m", "err", err)
+			slog.New(slog.NewJSONHandler(&jb, nil)).Info("m", "err", err)
+			outs = append(outs, tb.String(), jb.String())
+			for i, o := range outs {
+				if strings.Contains(o, canary) {
+					t.Errorf("output %d leaks the key: %s", i, o)
+				}
+			}
+		})
+	}
+}
+
+func TestAsTypeStillWorks(t *testing.T) {
+	check := func(name string, ok bool) {
+		if !ok {
+			t.Errorf("errors.AsType failed for %s", name)
+		}
+	}
+	w := func(e error) error { return fmt.Errorf("wrap: %w", e) }
+	_, ok := errors.AsType[*Error](w(&Error{}))
+	check("Error", ok)
+	_, ok = errors.AsType[*ValidationError](w(&ValidationError{}))
+	check("ValidationError", ok)
+	_, ok = errors.AsType[*ConfigError](w(configErr("a", "b", "")))
+	check("ConfigError", ok)
+	_, ok = errors.AsType[*TransportError](w(&TransportError{}))
+	check("TransportError", ok)
+	_, ok = errors.AsType[*DecodeError](w(&DecodeError{}))
+	check("DecodeError", ok)
+}

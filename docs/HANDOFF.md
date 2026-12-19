@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-19, after 1.1 was committed on branch `section-1-core`.
+Last updated: 2026-12-19, after 1.2b was committed on branch `section-1-core`.
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -23,7 +23,7 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 
 - The main session (Opus) orchestrates. It grills each task with Keith (`mattpocock-skills:grilling`), writes a brief in `docs/tasks/NN-name.md`, and hands it to a fresh Sonnet subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet`).
 - The subagent writes failing tests first, then the code. It never commits.
-- Opus reviews the diff and runs `scripts/check.sh` itself. Then Keith walks the diff and, for SDK code, explains it back. The explain-back is there to show Keith understands the SDK design. Tooling and scaffolding (Section 0) skip it, and Keith says when to commit.
+- Opus reviews the diff and runs `scripts/check.sh` itself, plus mutation checks. **Since 1.2b, Keith doesn't review diffs, approve test lists or explain back: exhaustive tests are the gate.** Ask him only real decisions and external actions. The explain-back is there to show Keith understands the SDK design. Tooling and scaffolding (Section 0) skip it, and Keith says when to commit.
 - Only then: commit with no Claude attribution, and update this file.
 - Keep tasks small: one test-first cycle and about 150 lines of production code at most.
 
@@ -65,12 +65,13 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | Section 1 order | 1.2a, 1.1, 1.2b, 1.2c, 1.3, 1.4, 1.5, 1.6 (settled 2026-12-19; see PLAN) |
 | 1.2a Error types | Done (2026-12-19), on `section-1-core`. Brief: `docs/tasks/1.2a-error-types.md`. Five types: `ConfigError`, `ValidationError` (`Op` plus `Problems []Problem`), `Error`, `TransportError`, `DecodeError`, with one-line `Error()` messages, `IsCode`, `IsNotFound` and `IsInvalidParam`. `json.go` is the only `encoding/json` importer. In review, `redactKey` was tightened to show only a known key prefix, because the first rule leaked up to 7 characters of a malformed key. 180 production lines. Keith chose to skip the explain-back. |
 | 1.1 Shared types | Done (2026-12-19). Brief: `docs/tasks/1.1-shared-types.md`. `Currency`, `Amount`, `Bool` (livemode, accepts strings or bools), `Timestamp` (`struct{ time.Time }`, Unix seconds, UTC, zero encodes as `null`), `Metadata` (at most 5 keys), `Date` (a calendar day in UTC+2, with `DateOf`). The validators return `[]Problem`. 77 production lines. Both fuzzers ran clean for 30 s. |
-| 1.2b Formatter | Next |
+| 1.2b Formatter | Done (2026-12-19). Brief: `docs/tasks/1.2b-error-format.md`. `%+v` prints a rustc-style block (15 golden files in `testdata/errors/`), `LogValue()` feeds slog, and the no-leak test covers every verb and slog text and JSON. **Logs never carry response bodies or a `Problem.Got`**, because those can hold customers' personal data (tightened in review). Known: wrapping with `%w` loses `%+v` and `LogValue`; 1.6's example should show `errors.AsType` first. 206 production lines. |
+| 1.2c Hints and codes | Next |
 | Sections 2 to 7 | Not started |
 
 ## Next step
 
-Grill task 1.2b (`errfmt.go`: the rustc-style `%+v`, `LogValue()`, golden files, the full no-leak test), then write its brief.
+Task 1.2c: `hints.go`, every error code as a const, and the check that each code has a hint or an explicit "no hint".
 
 Settled in the 0.2 grilling:
 - MIT licence.
@@ -94,4 +95,4 @@ Settled in the 0.2 grilling:
 
 ## Prompt for a fresh session
 
-> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: continue Section 1 on branch section-1-core with task 1.2b (grill it first).
+> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: continue Section 1 on branch section-1-core with task 1.2c.

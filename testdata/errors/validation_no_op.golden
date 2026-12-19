@@ -1,0 +1,4 @@
+payonify: 1 invalid param, request not sent
+  --> param: amount
+   = rule: must be greater than 0
+   = got: 0

@@ -1,0 +1,8 @@
+payonify: Charges.Create failed: invalid_request_error (422 parameter_invalid)
+  --> param: amount
+   = message: amount must be positive
+   = body: {"error":"x"}
+   = help: send the amount in minor units, greater than 0
+   = docs: https://docs.payonify.example/errors#parameter_invalid
+   = request: POST /v1/charges
+   = request id: req_123 (3 attempts)
