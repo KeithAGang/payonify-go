@@ -25,7 +25,7 @@ Module `github.com/keithgang/payonify-go`, package `payonify`. Pre-release v0.
 
 ## Workflow
 
-Opus orchestrates. For each task: grill it with Keith, write a brief in `docs/tasks/`, and have a Sonnet subagent do the test-first work. Opus then reviews the result, Keith explains it back, and only then is it committed and `docs/HANDOFF.md` updated. Details are in `docs/PLAN.md`, under "How every task runs".
+Opus orchestrates. For each task: grill it with Keith where a real decision is open, write a brief in `docs/tasks/`, and have a Sonnet subagent do the test-first work. Opus then verifies the result itself (`scripts/check.sh`, mutation checks that the right tests fail, every golden file read), commits, and updates `docs/HANDOFF.md`. Since task 1.2b, Keith doesn't review diffs, approve test lists or explain back: exhaustive tests are the gate. Ask him only real decisions and external actions. Details are in `docs/PLAN.md`, under "How every task runs".
 
 ## Layout (planned)
 

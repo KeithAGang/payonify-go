@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-19, after 1.4a was committed on branch `section-1-core`.
+Last updated: 2026-12-19, after 1.4b was committed on branch `section-1-core`.
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -69,12 +69,13 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 1.2c Hints and codes | Done (2026-12-19). Brief: `docs/tasks/1.2c-codes-and-hints.md`. All 38 codes are consts in `codes.go`, each with a hint or a deliberate "no hint". `newAPIError` attaches the hint. Transport and decode errors carry fixed hints in `%+v`. A chain of tests keeps the spec = `testdata/error_codes.txt` = consts = hint keys; a new upstream code fails `check.sh`. |
 | 1.3 Client | Done (2026-12-19). Brief: `docs/tasks/1.3-client.md`. `New(pk, sk, opts...)` refuses missing, whitespace-tainted, swapped, malformed or mixed-mode keys. Options: `WithBaseURL` (https only; http just for localhost), `WithHTTPClient`, `WithMaxRetries` (0 to 10), `WithAttemptTimeout` (1 s to 10 min), `WithUserAgent`. The secret key is a `secret` type that prints `[redacted]`, and `Client`/`config` print only the mode and base URL; seven security mutations were each caught. `Client` holds `*config`; `Mode()` reports test or live. Note for 1.4: a base URL may carry a path. 167 production lines. |
 | 1.4a Request building | Done (2026-12-19). Brief: `docs/tasks/1.4a-request-building.md`. `newCall` encodes params once and fixes one UUIDv4 `Idempotency-Key` per POST (or `WithIdempotencyKey`'s, validated); `httpRequest` rebuilds an identical `*http.Request` per attempt (URL `base + /v1 + path`, Basic auth, Accept, User-Agent, Content-Type only with a body). In review, typed-nil params now send no body instead of `null`, and a redundant `GetBody` line was removed. |
-| 1.4b Responses | Next |
+| 1.4b Responses | Done (2026-12-19). Brief: `docs/tasks/1.4b-responses.md`. `readResponse` caps bodies at 10 MB, always drains (at most 1 MB more) and closes exactly once, decodes 2xx into `out` with a `LastResponse`, turns non-2xx into `*Error`, and turns decode failures into `*DecodeError` with field/want/got from `decodeFailure` in `json.go`. In review the 199/300 status edges were added to the tests after a boundary mutation survived. 48 production lines. |
+| 1.4c Retries | Next |
 | Sections 2 to 7 | Not started |
 
 ## Next step
 
-Task 1.4b: responses (2xx decodes into `out` and records `LastResponse`; non-2xx becomes `*Error` via `newAPIError`; 10 MB cap; bodies always drained and closed; decode failures become `*DecodeError`). Then 1.4c retries, 1.4d path IDs.
+Task 1.4c: the send loop with retries (default 2; retry network errors, 429, 500, 502, 503, 504; never other 4xx; honour `Retry-After` with a cap; otherwise 1 s, 2 s, 4 s with full jitter; same idempotency key and body on every attempt; per-attempt timeout via context; a cancelled ctx stops the wait; `TransportError` kinds). Tests run in `synctest.Test` with a scripted fake `Doer`. Then 1.4d path IDs.
 
 Settled in the 0.2 grilling:
 - MIT licence.
@@ -98,4 +99,4 @@ Settled in the 0.2 grilling:
 
 ## Prompt for a fresh session
 
-> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: continue Section 1 on branch section-1-core with task 1.4b.
+> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: continue Section 1 on branch section-1-core with task 1.4c.
