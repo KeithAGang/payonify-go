@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-19, after 1.4d and 1.5 were committed on branch `section-1-core`.
+Last updated: 2026-12-19, after Section 1 was finished on branch `section-1-core` (not yet merged to `main`).
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -72,12 +72,13 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 1.4b Responses | Done (2026-12-19). Brief: `docs/tasks/1.4b-responses.md`. `readResponse` caps bodies at 10 MB, always drains (at most 1 MB more) and closes exactly once, decodes 2xx into `out` with a `LastResponse`, turns non-2xx into `*Error`, and turns decode failures into `*DecodeError` with field/want/got from `decodeFailure` in `json.go`. In review the 199/300 status edges were added to the tests after a boundary mutation survived. 48 production lines. |
 | 1.4c Retries | Done (2026-12-19). Brief: `docs/tasks/1.4c-retries.md`. `c.request(...)` = `newCall` + `do`. `do` retries only connection errors, attempt timeouts and 429/500/502/503/504, reusing one call (same key and body); per-attempt `context.WithTimeout`; full-jitter backoff 1 s, 2 s, 4 s… capped at 30 s; `Retry-After` honoured up to 60 s, beyond that no retry; the caller's cancel or deadline stops everything as `TransportCanceled`. Tests run in `testing/synctest` with exact fake-clock timings; six money-safety mutations (new key per attempt, retrying 409, check order, cancel during wait, HTTP-date Retry-After, connection retries) were each caught; race passes three runs. 115 production lines. |
 | 1.4d Path IDs, 1.5 List types | Done (2026-12-19). Brief: `docs/tasks/1.4d-1.5-path-ids-and-lists.md`. `pathID(param, prefix, id)` returns `[]Problem` for an empty, wrongly prefixed or bare-prefix ID (so `Transfers.Get("balance")` is refused) and `url.PathEscape`s a valid one; prefixes `ch_ cs_ re_ po_ tr_ rev_`. `ListParams` validates page size 1 to 100 and contradictory cursor combinations, collecting every problem; `Paging` and `List[T]` decode a page. 102 production lines. |
-| 1.6 Examples, Section 1 exit | Next |
+| 1.6 Examples, Section 1 exit | Done (2026-12-19). `example_test.go` holds five runnable examples (`New`, mixed modes, `%+v` after `errors.AsType`, a type-switch error handler, `DateOf`). Exit: both fuzzers ran 30 s clean; the line-by-line coverage review found four untested paths (the production jitter, a Doer returning nil/nil, cancel during a body read, cutting a Got inside a character), now covered in `edge_test.go` and each proven by a mutation. Two unreachable defensive branches remain uncovered (request-build errors after validated input). |
+| Section 1 | **Complete.** Waiting on Keith's OK to merge `section-1-core` into `main`. |
 | Sections 2 to 7 | Not started |
 
 ## Next step
 
-Task 1.6: `example_test.go`, runnable godoc examples for `New` and for error handling (`errors.AsType` first, then `%+v`, since `%w` wrapping hides the detailed view). Then Section 1's exit: fuzz targets 30 s each, coverage read line by line, then merge `section-1-core` into `main` (ask Keith first).
+Section 1 is complete on `section-1-core`. Ask Keith before merging it into `main`. Then Section 2 (Charges): grill it, starting with the `Charge` type checked by the contract harness and `Charges.Create`. Before any live call, remind Keith about the webhook secret (0.6, 0.7).
 
 Settled in the 0.2 grilling:
 - MIT licence.
@@ -101,4 +102,4 @@ Settled in the 0.2 grilling:
 
 ## Prompt for a fresh session
 
-> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: continue Section 1 on branch section-1-core with task 1.6.
+> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: continue Section 1 on branch section-1-core by merging Section 1 (with Keith's OK) and grilling Section 2.

@@ -1,0 +1,91 @@
+package payonify_test
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/keithgang/payonify-go"
+)
+
+// New checks both keys before any request can go out. Load real keys from the
+// environment, never from source code.
+func ExampleNew() {
+	c, err := payonify.New("pk_test_example", "sk_test_example",
+		payonify.WithMaxRetries(3),
+		payonify.WithAttemptTimeout(20*time.Second),
+	)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(c.Mode())
+	fmt.Println(c) // the client never prints its keys
+	// Output:
+	// test
+	// payonify.Client{mode: test, base: https://api.payonify.com}
+}
+
+// A bad setup is a *ConfigError. Its message shows only a key's prefix.
+func ExampleNew_mixedModes() {
+	_, err := payonify.New("pk_test_example", "sk_live_example")
+	fmt.Println(err)
+	// Output:
+	// payonify: New: keys must both be test keys or both be live keys, got "pk_test_… with sk_live_…"
+}
+
+// Branch on the error's type with errors.AsType, then print it with %+v for the
+// full, rustc-style view. Find the type first: once an error is wrapped with %w,
+// %+v and slog only see the one-line message.
+func ExampleConfigError() {
+	_, err := payonify.New("sk_test_example", "pk_test_example")
+	err = fmt.Errorf("starting checkout: %w", err)
+
+	if ce, ok := errors.AsType[*payonify.ConfigError](err); ok {
+		fmt.Printf("%+v\n", ce)
+	}
+	// Output:
+	// payonify: New: invalid config
+	//   --> field: keys
+	//    = rule: are swapped: New takes the publishable key first, then the secret key
+}
+
+// The SDK's errors fall into five types. A type switch through errors.AsType
+// tells the caller what kind of failure happened, without matching strings.
+func Example_errorHandling() {
+	describe := func(err error) string {
+		if e, ok := errors.AsType[*payonify.Error](err); ok {
+			switch {
+			case payonify.IsNotFound(e):
+				return "no such object"
+			case payonify.IsCode(e, payonify.CodeInsufficientFunds):
+				return "top up the balance"
+			}
+			return "Payonify said no: " + string(e.Code)
+		}
+		if _, ok := errors.AsType[*payonify.ValidationError](err); ok {
+			return "fix the request; nothing was sent"
+		}
+		if _, ok := errors.AsType[*payonify.TransportError](err); ok {
+			return "network trouble; retry with the same idempotency key"
+		}
+		return "unexpected: " + err.Error()
+	}
+
+	fmt.Println(describe(&payonify.Error{Code: payonify.CodeResourceMissing}))
+	fmt.Println(describe(&payonify.Error{Code: payonify.CodeInsufficientFunds}))
+	fmt.Println(describe(&payonify.ValidationError{}))
+	// Output:
+	// no such object
+	// top up the balance
+	// fix the request; nothing was sent
+}
+
+// DateOf turns an instant into the calendar day Payonify's list filters use,
+// which is the day in UTC+2.
+func ExampleDateOf() {
+	t := time.Date(2026, 12, 18, 22, 30, 0, 0, time.UTC)
+	fmt.Println(payonify.DateOf(t))
+	// Output:
+	// 2026-12-19
+}
