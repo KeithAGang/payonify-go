@@ -65,7 +65,7 @@ type Paging struct {
 	HasNextPage     bool   `json:"has_next_page"`
 	StartCursor     string `json:"start_cursor"`
 	EndCursor       string `json:"end_cursor"`
-	PageSize        int    `json:"page_size"`
+	PageSize        int64  `json:"page_size"`
 }
 
 // List is one page of results.

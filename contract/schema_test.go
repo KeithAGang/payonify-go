@@ -4,11 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
+	"reflect"
 	"regexp"
 	"slices"
 	"sync"
 	"testing"
+	"time"
 )
 
 var (
@@ -357,5 +360,93 @@ func TestCheckSchemaReports(t *testing.T) {
 	checkSchema(&good, sp, "Shipping", shipping{})
 	if len(good.errs) != 0 {
 		t.Errorf("correct fixture produced %q", good.errs)
+	}
+}
+
+// scalarDiff walks a hand-made schema against goType, as a field named F would be.
+func scalarDiff(s *Schema, goType reflect.Type) []string {
+	d := &differ{sp: &Spec{}, out: map[string]bool{}}
+	d.walk("X.f", s, goType, "F", goType)
+	return slices.Sorted(maps.Keys(d.out))
+}
+
+type Timestamp struct{ time.Time }
+type namedBool bool
+type namedString string
+
+func TestScalarTypesFailInSpecFixtures(t *testing.T) {
+	type amountInt struct {
+		Value    int    `json:"value"`
+		Currency string `json:"currency"`
+	}
+	type amountStrValue struct {
+		Value    string `json:"value"`
+		Currency string `json:"currency"`
+	}
+	type amountIntCurrency struct {
+		Value    int64 `json:"value"`
+		Currency int64 `json:"currency"`
+	}
+	expect(t, "Charge", chargeG[amountInt, shipping, map[string]string]{},
+		"Charge.amount.value: spec type integer, Go field Value is int")
+	expect(t, "Charge", chargeG[amountStrValue, shipping, map[string]string]{},
+		"Charge.amount.value: spec type integer, Go field Value is string")
+	expect(t, "Charge", chargeG[amountIntCurrency, shipping, map[string]string]{},
+		"Charge.amount.currency: spec type string, Go field Currency is int64")
+}
+
+func TestScalarTypeMessages(t *testing.T) {
+	typ := func(v any) reflect.Type { return reflect.TypeOf(v) }
+	tests := []struct {
+		name   string
+		schema *Schema
+		goType reflect.Type
+		want   []string
+	}{
+		{"integer int", &Schema{Type: "integer"}, typ(int(0)), []string{"X.f: spec type integer, Go field F is int"}},
+		{"integer string", &Schema{Type: "integer"}, typ(""), []string{"X.f: spec type integer, Go field F is string"}},
+		{"integer int64", &Schema{Type: "integer"}, typ(int64(0)), nil},
+		{"integer Timestamp", &Schema{Type: "integer"}, typ(Timestamp{}), nil},
+		{"integer pointer Timestamp", &Schema{Type: "integer"}, typ(&Timestamp{}), nil},
+		{"integer other struct", &Schema{Type: "integer"}, typ(struct{ A int64 }{}), []string{"X.f: spec type integer, Go field F is struct { A int64 }"}},
+		{"nullable integer *int64", &Schema{Type: []any{"integer", "null"}}, typ(new(int64)), nil},
+		{"nullable integer *int", &Schema{Type: []any{"integer", "null"}}, typ(new(int)), []string{"X.f: spec type integer, Go field F is *int"}},
+		{"boolean string", &Schema{Type: "boolean"}, typ(""), []string{"X.f: spec type boolean, Go field F is string"}},
+		{"boolean bool", &Schema{Type: "boolean"}, typ(true), nil},
+		{"boolean named bool", &Schema{Type: "boolean"}, typ(namedBool(false)), nil},
+		{"string int64", &Schema{Type: "string"}, typ(int64(0)), []string{"X.f: spec type string, Go field F is int64"}},
+		{"string named string", &Schema{Type: "string"}, typ(namedString("")), nil},
+		{"nullable string plain", &Schema{Type: []any{"string", "null"}}, typ(""), nil},
+		{"nullable string pointer", &Schema{Type: []any{"string", "null"}}, typ(new(string)), nil},
+		{"nullable string int", &Schema{Type: []any{"string", "null"}}, typ(0), []string{"X.f: spec type string, Go field F is int"}},
+		{"string bool-kind with true/false enum", &Schema{Type: "string", Enum: []any{"true", "false"}}, typ(namedBool(false)), nil},
+		{"string bool-kind without enum", &Schema{Type: "string"}, typ(namedBool(false)), []string{"X.f: spec type string, Go field F is contract.namedBool"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := scalarDiff(tt.schema, tt.goType); !slices.Equal(got, tt.want) {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestScalarInsideArray(t *testing.T) {
+	got := scalarDiff(&Schema{Type: "array", Items: &Schema{Type: "string"}}, reflect.TypeOf([]int{}))
+	want := []string{"X.f[]: spec type string, Go field F is []int"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestEnumRead(t *testing.T) {
+	sp := loadShared(t)
+	st := sp.Schemas["Charge"].Properties["status"]
+	if len(st.Enum) != 8 || st.Enum[0] != "requires_payment_method" || st.Enum[7] != "cancelled" {
+		t.Errorf("status enum = %v", st.Enum)
+	}
+	pm := sp.Schemas["Charge"].Properties["payment_method"].Enum
+	if len(pm) != 3 || pm[2] != nil {
+		t.Errorf("payment_method enum = %#v, want mobile_money, card, nil", pm)
 	}
 }

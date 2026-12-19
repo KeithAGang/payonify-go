@@ -27,6 +27,7 @@ type Schema struct {
 	Properties           map[string]*Schema `yaml:"properties"`
 	Items                *Schema            `yaml:"items"`
 	AdditionalProperties any                `yaml:"additionalProperties"`
+	Enum                 []any              `yaml:"enum"`
 }
 
 // LoadSpec reads the OpenAPI file at path.
@@ -116,6 +117,7 @@ func (d *differ) walk(path string, s *Schema, t reflect.Type, goName string, goT
 	if goType == nil {
 		goType = t
 	}
+	d.scalar(path, s, t, goName, goType)
 	switch {
 	case s.is("array") && s.Items != nil:
 		if t.Kind() == reflect.Slice || t.Kind() == reflect.Array {
@@ -134,6 +136,32 @@ func (d *differ) walk(path string, s *Schema, t reflect.Type, goName string, goT
 			d.diffStruct(path, s.Properties, t)
 		}
 	}
+}
+
+// scalar checks that t can hold the schema's integer, boolean or string. Floats are left to the float rule.
+// Timestamp is the one struct allowed for an integer. A bool kind may hold a string enum of "true" and "false",
+// which is how the spec sends livemode.
+func (d *differ) scalar(path string, s *Schema, t reflect.Type, goName string, goType reflect.Type) {
+	if t.Kind() == reflect.Float32 || t.Kind() == reflect.Float64 {
+		return // the float rule already reports it
+	}
+	for _, c := range []struct {
+		spec string
+		ok   bool
+	}{
+		{"integer", t.Kind() == reflect.Int64 || t.Kind() == reflect.Struct && t.Name() == "Timestamp"},
+		{"boolean", t.Kind() == reflect.Bool},
+		{"string", t.Kind() == reflect.String || t.Kind() == reflect.Bool && s.isBoolEnum()},
+	} {
+		if s.is(c.spec) && !c.ok {
+			d.add("%s: spec type %s, Go field %s is %v", path, c.spec, goName, goType)
+		}
+	}
+}
+
+// isBoolEnum reports an enum of exactly "true" and "false".
+func (s *Schema) isBoolEnum() bool {
+	return len(s.Enum) == 2 && slices.Contains(s.Enum, any("true")) && slices.Contains(s.Enum, any("false"))
 }
 
 func (d *differ) diffStruct(path string, props map[string]*Schema, t reflect.Type) {
