@@ -75,12 +75,12 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 1.6 Examples, Section 1 exit | Done (2026-12-19). `example_test.go` holds five runnable examples (`New`, mixed modes, `%+v` after `errors.AsType`, a type-switch error handler, `DateOf`). Exit: both fuzzers ran 30 s clean; the line-by-line coverage review found four untested paths (the production jitter, a Doer returning nil/nil, cancel during a body read, cutting a Got inside a character), now covered in `edge_test.go` and each proven by a mutation. Two unreachable defensive branches remain uncovered (request-build errors after validated input). |
 | Section 1 | **Complete** and merged into `main` (fast-forward to `880427c`). |
 | Section 2 grilling | Done (2026-12-19). Decisions and the 2.1 to 2.4 split are in PLAN, "Section 2". |
-| 2.1 Charge response types | In progress |
+| 2.1 Charge response types | Done (2026-12-19), commits `d35e9ad` (harness) and `a4b49ee`. Brief: `docs/tasks/2.1-charge-types.md`. `Charge` and its nested types (`Shipping`, `Address`, `PaymentMethodDetails`, `MobileMoneyDetails`, `PaymentCode`, `OTP`, `CardDetails`), open-set enums (`ChargeStatus`, `CancellationReason`, `PaymentMethodType`). `ClientSecret` prints `[redacted]` everywhere but JSON-encodes the real value; `snippet` scrubs `client_secret` values before the cut; `Charge.LogValue` logs 7 safe fields only. The harness now checks scalar types (integer → `int64`/`Timestamp`, boolean → bool kind, string → string kind; a bool kind may hold the `"true"`/`"false"` string enum, for `livemode`), so `Paging.PageSize` became `int64`. Six hand-written fixtures (the spec has no charge response examples) decode exactly, five strictly. A contract test pins the enum consts to the spec. 19 mutations each caught. `charge.go` is 164 lines, mostly types and doc comments. |
 | Sections 3 to 7 | Not started |
 
 ## Next step
 
-Section 2 (Charges) on `section-2-charges`: run 2.1 (`docs/tasks/2.1-charge-types.md`), then 2.2, 2.3 and 2.4 as listed in PLAN. Before any live call (2.4), remind Keith about the webhook secret (0.6, 0.7).
+Section 2 (Charges) on `section-2-charges`: 2.1 is done; next is 2.2 (params, provider helpers, `LocalNumber`, validation with golden messages), then 2.3 and 2.4 as listed in PLAN. Before any live call (2.4), remind Keith about the webhook secret (0.6, 0.7).
 
 Settled in the 0.2 grilling:
 - MIT licence.
