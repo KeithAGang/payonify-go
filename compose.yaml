@@ -1,5 +1,7 @@
 # Keith's dashboard tunnel routes its public hostname to http://receiver:8787.
-# Start with: docker compose up -d --build
+# Start with: mkdir -p -m 700 webhooks && docker compose up -d --build
+# webhooks/ must exist and be yours first: Docker would otherwise create it as root, and the receiver
+# (running as 1000:1000) could not write to it. create_host_path: false makes that a loud failure.
 services:
   receiver:
     build: { context: ., dockerfile: Dockerfile.receiver }
@@ -7,7 +9,11 @@ services:
     environment:
       RECEIVER_PATH_TOKEN: ${RECEIVER_PATH_TOKEN:?set RECEIVER_PATH_TOKEN in .env}
       WEBHOOK_DIR: /data
-    volumes: ["./webhooks:/data"]
+    volumes:
+      - type: bind
+        source: ./webhooks
+        target: /data
+        bind: { create_host_path: false }
     ports: ["127.0.0.1:8787:8787"] # local curl tests only; the tunnel reaches it over the compose network
     restart: unless-stopped
   tunnel:
