@@ -1,21 +1,95 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-19, Section 2 started on branch `section-2-charges` (Section 1 merged into `main`).
+Last updated: 2026-12-19, end of day. **Section 2 is complete** on branch `section-2-charges`, not yet merged into `main`. The receiver and tunnel are stopped.
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
 ## What this project is
 
-A zero-dependency Go SDK for the Payonify payments API (Zimbabwe: EcoCash, OneMoney, InnBucks, O'mari, cards). Module `github.com/keithgang/payonify-go`, package `payonify`. Real money moves through it, so every line is tested and Keith must understand all of it before it is committed.
+A zero-dependency Go SDK for the Payonify payments API (Zimbabwe: EcoCash, OneMoney, InnBucks, O'mari, cards).
+- Module `github.com/keithgang/payonify-go`, package `payonify`. Pre-release v0.
+- Real money moves through it, so every line is tested.
+- Keith is the owner. He makes the decisions and the external actions; Claude does the rest.
 
 ## Read in this order
 
 1. `docs/HANDOFF.md` (this file): current state and next step.
-2. `docs/PLAN.md`: the approved plan. It holds the decisions, the error design, the per-task workflow, the task brief format, and Sections 0 to 7.
-3. `docs/SPEC.md`: the API spec (endpoints, rules, webhooks, SDK design).
+2. `docs/PLAN.md`: the approved plan. It holds the decisions, the error design, the per-task workflow, the task brief format, and Sections 0 to 7. Sections 1 and 2 are written out in detail.
+3. `docs/SPEC.md`: the API spec (endpoints, rules, webhooks, SDK design, **Live findings**, open questions).
 4. `api/openapi.yaml`: the OpenAPI 3.1 spec, which wins wherever it disagrees with SPEC.md. It is about 5,400 lines, so read only the parts you need (`components.schemas` runs from line 93 to line 2642; `paths` starts at line 2889). Where it came from is recorded in `api/README.md`.
-5. `GLOSSARY.md`: the domain language and the ERD.
+5. `GLOSSARY.md`: the domain language and the ERD. Use its terms.
 6. `CLAUDE.md`: the hard rules, which are loaded automatically.
+7. `docs/tasks/*.md`: one brief per finished task. They are the best record of why the code looks the way it does.
+
+## How the SDK works today
+
+This is the walk-through to give Keith at the start of a session, in this order, pointing at the files.
+
+1. **The client** (`client.go`).
+   - `payonify.New(pk, sk, opts...)` checks both keys before anything can be sent: empty, whitespace, swapped, malformed, or test and live mixed. Each failure is a `*ConfigError`.
+   - The options are `WithBaseURL`, `WithHTTPClient`, `WithMaxRetries`, `WithAttemptTimeout` and `WithUserAgent`.
+   - The secret key is a `secret` type that prints `[redacted]` everywhere.
+   - `c.Charges` is the first resource service.
+2. **A call, end to end** (`charge_service.go` → `send.go` → `transport.go` → `response.go`).
+   1. `c.Charges.Create(ctx, params, opts...)` first runs `pathID` and `params.validate()` (`pathid.go`, `charge_params.go`, `payment_method.go`). Any problems come back together in one `*ValidationError`, and **nothing is sent**.
+   2. `c.request` → `newCall` encodes the body once and fixes one UUIDv4 `Idempotency-Key` per POST.
+   3. `do` sends it through the `Doer`. Only connection errors, attempt timeouts and 429/500/502/503/504 are retried, always with the **same** key and body. The backoff is jittered (1 s, 2 s, 4 s…, capped at 30 s), and `Retry-After` is honoured up to 60 s.
+   4. `readResponse` caps the body at 10 MB. It decodes a 2xx into the result (with `LastResponse` and the request ID), and turns anything else into `*Error`, `*TransportError` or `*DecodeError`.
+   5. A failed POST's error carries `IdempotencyKey`, so a caller can retry an unknown-outcome charge without paying twice.
+3. **Errors** (`error.go`, `errfmt.go`, `codes.go`).
+   - There are five types, each with a one-line `Error()`, a rustc-style `%+v` block with `help:` hints, and a `LogValue` for slog.
+   - The expected outputs are 23 golden files in `testdata/errors/`.
+   - Secrets and customer data never appear in any output, and a no-leak test checks every verb and both slog handlers.
+4. **Types** (`types.go`, `charge.go`, `list.go`).
+   - Money is `int64` minor units, and `Amount` is `{Value, Currency}`.
+   - `Bool` accepts `"true"` or `true`, and `Timestamp` is Unix seconds.
+   - Nullable strings decode to `""`; pointers are used only where absence means something.
+   - The enums are open sets: unknown values still decode.
+   - `ClientSecret` prints `[redacted]`, but JSON-encodes its real value for the frontend.
+5. **Payment methods** (`payment_method.go`).
+   - The helpers `EcoCash(n)`, `OneMoney(n)`, `InnBucks()`, `InnBucksWithNumber(n)`, `Omari(n)` and `OmariOTP(otp, ref)` normalise numbers through `LocalNumber`. For example, `+263 77 211 1111` becomes `772111111`.
+6. **The safety net.**
+   - `scripts/check.sh` is the gate.
+   - `contract/` checks every hand-written type against `api/openapi.yaml`: names, scalar types and enums.
+   - Runnable examples live in `example_test.go`.
+7. **Live test mode** (`integration_test.go`, `scripts/live.sh`).
+   - 12 `TestLive*` tests behind `//go:build integration`. They refuse anything but `pk_test_`/`sk_test_` keys.
+   - First run on 2026-12-19: 10 pass, and InnBucks and O'mari skip because they aren't enabled on Keith's project.
+8. **Webhooks so far** (`cmd/webhook-receiver`, `compose.yaml`).
+   - Our receiver saves each delivery byte for byte to the gitignored `webhooks/` folder.
+   - A Cloudflare tunnel (dashboard-managed, on Keith's domain) exposes it. The hostname is deliberately not in the repo; Keith knows it.
+   - 0.7 verified the signature rules on 6 real deliveries. The `webhook` package itself is Section 3.
+
+## How to run things
+
+| What | Command | Notes |
+| --- | --- | --- |
+| The gate | `scripts/check.sh` | Go 1.26.12 via `GOTOOLCHAIN`. It needs the network (module proxy, `vuln.go.dev`). It must exit 0 before every commit. |
+| Fuzzers | `GOTOOLCHAIN=go1.26.12 go test -run '^$' -fuzz '^FuzzLocalNumber$' -fuzztime 30s .` | Also `FuzzBoolUnmarshal` and `FuzzTimestampUnmarshal`. |
+| Webhook stack up | `mkdir -p -m 700 webhooks && docker compose up -d --build` | **This opens a public endpoint: ask Keith first.** Compose reads only `RECEIVER_PATH_TOKEN` and `CLOUDFLARE_TUNNEL_TOKEN` from `.env`. |
+| Watch deliveries | `docker compose logs -f receiver` | One line per saved delivery. Files go in `webhooks/`. |
+| Webhook stack down | `docker compose down` | Saved deliveries stay in `webhooks/`. |
+| Live suite | `scripts/live.sh` | **Real test-mode calls with Keith's keys: ask Keith first.** It needs the stack up, since Payonify refuses calls without a webhook URL. The output goes to the gitignored `live.out`. |
+
+## Next step
+
+1. **Ask Keith whether to merge `section-2-charges` into `main`** (a fast-forward, as Section 1 was). Then make the branch for Section 3.
+2. **Section 3, the `webhook` package.** Grill it with Keith first, then write briefs as usual. Facts it builds on, all checked live (SPEC "Webhooks"):
+   - The header is `Payonify-Signature: t=<ts>, v1=<hex>`.
+   - `t` is in **nanoseconds**. The payload is `t + "." + rawBody`, and the HMAC-SHA256 key is the **whole** `whsec_…` string.
+   - **Clock skew goes both ways:** Keith's WSL clock ran 4 s slow. So the tolerance check is `|now − t| ≤ tolerance`, not only "too old".
+   - Payonify needs a 2xx within 3 s and never retries a 4xx. Duplicates happen, so deduplicate on event `id`.
+   - **Test data:** the 6 real deliveries in `webhooks/` can't be committed as fixtures, because checking them needs the secret. Commit synthetic fixtures signed with a test secret. Optionally, add an integration-tagged test that verifies the real captures, using `PAYONIFY_WEBHOOK_SECRET` from the environment.
+   - The 0.7 throwaway script is not in the repo; it lived in the session scratchpad. Its logic is described in SPEC.
+3. Then Sections 4 to 7, as listed in PLAN.
+
+## Open items waiting on Keith (or on Payonify)
+
+- **Merging Section 2 into `main`.**
+- **InnBucks and O'mari** aren't enabled on Keith's test project (422 `invalid_payment_method`). There is no self-serve switch, so Keith asks team@payonify.com. Once they are enabled, re-run `scripts/live.sh`: `TestLiveInnBucks` and `TestLiveOmari` then answer SPEC's O'mari open question.
+- **`failure_code` on `Get`:** it stays empty for a failed charge, while the webhook carries it. This is a question for Payonify (SPEC open questions).
+- **Optional:** Keith can fix the WSL clock drift with `sudo hwclock -s`.
+- There is no GitHub remote yet. Once there is one, offer to add the repo to Keith's weekly CVE routine.
 
 ## How we work
 
@@ -23,33 +97,49 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 
 - The main session (Opus) orchestrates. It grills each task with Keith (`mattpocock-skills:grilling`), writes a brief in `docs/tasks/NN-name.md`, and hands it to a fresh Sonnet subagent (Agent tool, `subagent_type: general-purpose`, `model: sonnet`).
 - The subagent writes failing tests first, then the code. It never commits.
-- Opus reviews the diff and runs `scripts/check.sh` itself, plus mutation checks. **Since 1.2b, Keith doesn't review diffs, approve test lists or explain back: exhaustive tests are the gate.** Ask him only real decisions and external actions. The explain-back is there to show Keith understands the SDK design. Tooling and scaffolding (Section 0) skip it, and Keith says when to commit.
-- Only then: commit with no Claude attribution, and update this file.
-- Keep tasks small: one test-first cycle and about 150 lines of production code at most.
+- Opus verifies the result itself:
+  - it runs `scripts/check.sh`;
+  - it reads every new golden file;
+  - it runs **mutation checks** in a throwaway copy: `git ls-files -co --exclude-standard | grep -v '^\.env' | tar -cf - -T - | tar -xf - -C <tmp>`, plant one fault, run the tests of **both** modules, and expect a failure. Use `go test -timeout 60s`, so a mutation that hangs counts as caught quickly.
+- **Since 1.2b, Keith doesn't review diffs, approve test lists or explain back: exhaustive tests are the gate.** Ask him only real decisions and external actions.
+- Then commit, with no Claude attribution, and update this file.
+- Keep tasks small: one test-first cycle and about 150 lines of production code. Going over is fine when it's mostly types or doc comments; say so.
+- Call the advisor before writing each brief. It caught real money and secret risks in Section 2.
 
 ## Decisions already made (do not re-open)
 
 | Topic | Decision |
 | --- | --- |
 | Module path | `github.com/keithgang/payonify-go` |
-| Go floor | `go 1.26` until about May 2027. Use `encoding/json` v1 for now, kept behind one file so the later move to json/v2 stays small. |
+| Go floor | `go 1.26` until about May 2027. Use `encoding/json` v1 for now, kept behind `json.go` so the later move to json/v2 stays small. |
 | Runtime dependencies | None |
-| Test dependencies | Root module: standard library only. The nested module `contract/` holds the OpenAPI contract tests. Its only dependency is `go.yaml.in/yaml/v3 v3.0.6`. go-cmp was dropped; add it only when a test needs struct diffs. |
+| Test dependencies | Root module: standard library only. The nested module `contract/` holds the OpenAPI contract tests. Its only third-party dependency is `go.yaml.in/yaml/v3 v3.0.6`, and it requires the root module through a `replace`. |
 | HTTP | Accept a `Doer` interface. The 30 s timeout applies per attempt, through a context. |
-| Errors | rustc-level clarity, with five error types: `ConfigError`, `ValidationError`, `Error`, `TransportError`, `DecodeError`. See "Error design" in `docs/PLAN.md`. |
-| Webhook receiver | Our own receiver (`cmd/webhook-receiver`) behind a dashboard-managed Cloudflare tunnel on Keith's domain, run with `docker compose` (changed 2026-12-19; replaces webhook.site). The domain stays out of the repo. |
+| Errors | rustc-level clarity, with five error types: `ConfigError`, `ValidationError`, `Error`, `TransportError`, `DecodeError`. See "Error design" in `docs/PLAN.md`. Failed POSTs carry `IdempotencyKey` (Keith, 2.3b). |
+| Nullable fields | Plain values (`""`) unless absence means something (`*Timestamp`, nested objects). This replaces SPEC's earlier "pointers everywhere". |
+| Enums | Open sets with consts. The exception is list filters, which are **closed**, because the API answers an unknown filter value with 200 and an empty list. |
+| Webhook receiver | Our own receiver (`cmd/webhook-receiver`) behind a dashboard-managed Cloudflare tunnel on Keith's domain, run with `docker compose` (2026-12-19; replaces webhook.site). The domain stays out of the repo. |
 | Attribution | None on commits or PRs. `.claude/settings.local.json` enforces it. |
-| The gate | `scripts/check.sh`, on Go 1.26.12 through `GOTOOLCHAIN`. Steps: version check, gofmt (the 1.26 copy), vet, staticcheck, `go test -race -shuffle=on` plus a coverage total (no threshold), `go mod tidy -diff`, govulncheck. It stops at the first failure, never reads `.env`, and has no skip paths: offline means it fails. |
-| Lint tools | staticcheck `v0.8.2` and govulncheck `v1.11.0`, run with `go run pkg@version` (no install, no `tools.mod`). No golangci-lint, no govm. Before bumping a version, check OSV. |
+| The gate | `scripts/check.sh`, on Go 1.26.12 through `GOTOOLCHAIN`. Steps: version check, gofmt (the 1.26 copy), vet and staticcheck (the root with `-tags integration`), `go test -race -shuffle=on` plus a coverage total (no threshold), `go mod tidy -diff`, govulncheck, for `.` and `contract`. It stops at the first failure, never reads `.env`, and has no skip paths: offline means it fails. |
+| Lint tools | staticcheck `v0.8.2` and govulncheck `v1.11.0`, run with `go run pkg@version`. No golangci-lint, no govm. Before bumping a version, check OSV. |
+| Images | `golang:1.26.12`, `gcr.io/distroless/static-debian12:nonroot`, `cloudflare/cloudflared:2026.12.2`. OSV was clean on 2026-12-19: cloudflared's only advisories are installer bugs fixed by 2023. |
 
-## Environment facts (checked 2026-12-18)
+## Environment facts
 
 - The local toolchain is Go 1.27.3 in `/usr/local/go`. `check.sh` switches to Go 1.26.12, which is cached in the module cache. A bare `go test` in the shell still runs 1.27.3. `encoding/json/v2` and the standard `uuid` package exist only from Go 1.27, and under 1.26.12 they fail to compile.
-- `GOPATH=~/go_workspace` is set through `go env -w` (`~/.config/go/env`), so Keith's shell and Claude's share one module cache. Keith's own tools are listed with versions in `~/go_workspace/tools-2026-12-18.txt`.
-- OSV on 2026-12-18 listed no advisories for Go 1.26.12, staticcheck v0.8.2, govulncheck v1.11.0 or their dependencies. Go 1.26.0 has 53, so keep the patch version current.
-- From Go 1.26 we can use `errors.AsType` and `new(expr)`. From 1.25 we can use `testing/synctest`.
-- `check.sh` needs the network on every run: `go run pkg@version` asks the module proxy, and govulncheck fetches `vuln.go.dev`. The first run takes about 45 s, later runs about 3 s.
-- There is no GitHub remote yet. Once there is one, offer to add the repo to Keith's weekly CVE routine.
+- `GOPATH=~/go_workspace` is set through `go env -w` (`~/.config/go/env`). Keith's own tools are listed with versions in `~/go_workspace/tools-2026-12-18.txt`.
+- From Go 1.26 we can use `errors.AsType` and `new(expr)`. From 1.25 we can use `testing/synctest`, but **never with `httptest`**: real network goroutines keep its fake clock from advancing.
+- Docker 29.10.2 and cloudflared 2026.12.2 are installed. Keith's uid and gid are 1000. If `webhooks/` doesn't exist, Docker creates it as root, so create it first; compose refuses otherwise (`create_host_path: false`).
+- The editor's LSP diagnostics are often stale (for example "c.Charges undefined"). Trust `check.sh`.
+
+## Secrets
+
+- `.env` at the repo root is gitignored and mode `600`. Keith fills it in by hand. It holds `PAYONIFY_TEST_PK`, `PAYONIFY_TEST_SK`, `PAYONIFY_WEBHOOK_SECRET`, `CLOUDFLARE_TUNNEL_TOKEN` and `RECEIVER_PATH_TOKEN`.
+- Claude never reads, prints or edits `.env`, and never asks for keys in chat.
+  - Scripts and subshells may load it to *use* a value without printing it: `(set -a && . ./.env && set +a && …)`.
+  - Opening it in Keith's editor, when he asks, is fine.
+- Live tests use only test keys; `liveKeys` refuses anything else.
+- `webhooks/` holds real test-mode deliveries. It is gitignored; keep it that way.
 
 ## Status
 
@@ -60,7 +150,7 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 0.3 `go.mod` and `doc.go` | Done (2026-12-18), commit `8efe244`. Vet and build pass. |
 | 0.4 `scripts/check.sh` | Done (2026-12-18), commit `7602eef`. Brief: `docs/tasks/0.4-check-sh.md`. All 12 planted-fault cases behaved as listed. Case 9 (offline) used a variant: the module proxy was served from the local cache and only `vuln.go.dev` was blocked, because blocking all HTTPS fails earlier, at staticcheck. |
 | 0.5 Contract harness in `contract/` | Done (2026-12-19). Brief: `docs/tasks/0.5-contract-harness.md`. `checkSchema(t, spec, "Name", T{})` compares names only (both directions, exact case, every field tagged), plus a no-floats rule. The spec's sha256 is pinned to `api/README.md`. `check.sh` runs vet, staticcheck, test, tidy and govulncheck for `.` and `contract`. `schema.go` is 188 production lines, over the 150 budget, and Keith accepted that. **Known snag:** `Transfer.metadata` is a bare `type: object` (no properties, no additionalProperties), so the harness reports it as an unsupported shape. Decide in Section 5, probably by treating it as a free-form map. Type checking (int64, nullability, `omitempty`) is a later task, once the Section 1 types exist. |
-| 0.6 Webhook receiver | Built (2026-12-19), not yet started. Brief: `docs/tasks/0.6-webhook-receiver.md`. `cmd/webhook-receiver` saves each `POST /hook/<RECEIVER_PATH_TOKEN>` as an exact `.body` plus a `.headers` file (atomic, 0600) in `webhooks/`; everything else gets an empty 404, unlogged; over 1 MB gets 413; a failed save gets 500 so Payonify retries. Logs never carry the body, header values or the token. `compose.yaml` runs it with `cloudflare/cloudflared:2026.12.2` (OSV: only installer advisories fixed by 2023); only the two needed variables enter the containers. 12 mutations caught. Keith created the dashboard tunnel and filled `.env`. **Running since 2026-12-19** (Keith's OK): the tunnel registered 4 connections (jnb01/jnb06). The first local POST got 500 because Docker had created `webhooks/` as root; fixed by creating it first (`mkdir -p -m 700 webhooks`) and `create_host_path: false` in compose. A local POST then saved a byte-identical body. The public route is verified end to end (wrong paths 404, the real path 200 with a byte-identical body; the route's service must be `http://receiver:8787`, not `localhost`). Cloudflare adds `Cf-*`, `Cdn-Loop` and `X-Forwarded-*` headers; `Payonify-Signature` passes through untouched. Next: Keith sets `https://<hostname>/hook/<RECEIVER_PATH_TOKEN>` on the Payonify test project. Stop with `docker compose down`. |
+| 0.6 Webhook receiver | Done (2026-12-19). Brief: `docs/tasks/0.6-webhook-receiver.md`. `cmd/webhook-receiver` saves each `POST /hook/<RECEIVER_PATH_TOKEN>` as an exact `.body` plus a `.headers` file (atomic, 0600) in `webhooks/`; everything else gets an empty 404, unlogged; over 1 MB gets 413; a failed save gets 500 so Payonify retries. Logs never carry the body, header values or the token. `compose.yaml` runs it with `cloudflare/cloudflared:2026.12.2` (OSV: only installer advisories fixed by 2023); only the two needed variables enter the containers. 12 mutations caught. Keith created the dashboard tunnel and filled `.env`. Ran 2026-12-19 (Keith's OK): the tunnel registered 4 connections (jnb01/jnb06). The first local POST got 500 because Docker had created `webhooks/` as root; fixed by creating it first (`mkdir -p -m 700 webhooks`) and `create_host_path: false` in compose. A local POST then saved a byte-identical body. The public route is verified end to end (wrong paths 404, the real path 200 with a byte-identical body; the route's service must be `http://receiver:8787`, not `localhost`). Cloudflare adds `Cf-*`, `Cdn-Loop` and `X-Forwarded-*` headers; `Payonify-Signature` passes through untouched. Keith set the webhook URL and secret; stopped with `docker compose down` at the end of the day. |
 | 0.7 Live webhook signature check | Done (2026-12-19). A scratchpad script verified all 6 captured deliveries: the key is the whole `whsec_…` string, `t` is nanoseconds, the payload is `t + "." + rawBody`. The local WSL clock ran 4 s behind Payonify's and Cloudflare's, so Section 3's tolerance must be symmetric. See SPEC "Webhooks". |
 | Section 1 order | 1.2a, 1.1, 1.2b, 1.2c, 1.3, 1.4, 1.5, 1.6 (settled 2026-12-19; see PLAN) |
 | 1.2a Error types | Done (2026-12-19), on `section-1-core`. Brief: `docs/tasks/1.2a-error-types.md`. Five types: `ConfigError`, `ValidationError` (`Op` plus `Problems []Problem`), `Error`, `TransportError`, `DecodeError`, with one-line `Error()` messages, `IsCode`, `IsNotFound` and `IsInvalidParam`. `json.go` is the only `encoding/json` importer. In review, `redactKey` was tightened to show only a known key prefix, because the first rule leaked up to 7 characters of a malformed key. 180 production lines. Keith chose to skip the explain-back. |
@@ -79,33 +169,18 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 2.2 Params and validation | Done (2026-12-19). Brief: `docs/tasks/2.2-charge-params.md`. `PaymentMethod`/`MobileMoney`/`MobileMoneyAccount`/`OmariAccount`; helpers `EcoCash`, `OneMoney`, `InnBucks`, `InnBucksWithNumber`, `Omari`, `OmariOTP`; `LocalNumber` (drops whitespace incl. NBSP, `-.()`, then one prefix of `+263`/`00263`/`263`/`0`; fuzzed 30 s clean). `ChargeCreateParams`, `ChargeConfirmParams`, `ChargeCancelParams`, `ChargeListParams` (embeds `ListParams`) each have `validate() []Problem` collecting every problem; list `status`/`currency` filters are closed (`processing` refused with a hint). The OTP never appears in a Problem (no-leak canary). Contract checks all four request schemas plus the `source`, `cancellation_reason` and list-filter enums. Opus changed counts to say "1 character". 22 mutations each caught, both modules run per mutation. `charge_params.go` 210 and `payment_method.go` 161 lines, over budget. |
 | 2.3 `ChargeService` | Done (2026-12-19). Brief: `docs/tasks/2.3-charge-service.md`. `c.Charges.Create/Confirm/Cancel/Get/List`; id problems then params problems go in one `ValidationError` and nothing is sent; nil Cancel params send `{}`; errors pass through unwrapped; `LastResponse` is set. `Create` and `Confirm` doc comments carry the cross-call double-charge warning, and `ExampleChargeService_Create` uses `WithIdempotencyKey("order-1042")`. The subagent wrote code before tests; 14 mutations were each caught anyway. Concurrency test passes `-race -count=3`. 110 lines. |
 | 2.3b Key on errors | Done (2026-12-19), Keith's choice. Brief: `docs/tasks/2.3b-error-idempotency-key.md`. `Error`, `TransportError` and `DecodeError` gain `IdempotencyKey`, set only in `request` for POSTs, so a caller can retry an unknown-outcome call with `WithIdempotencyKey(err.IdempotencyKey)`. `%+v` adds `= idempotency key: … (pass it to WithIdempotencyKey to retry safely)`; `LogValue` adds `idempotency_key`. Existing goldens unchanged; three new ones. `ExampleTransportError_retry` shows the pattern. 7 of 8 mutations caught; the survivor (set on GETs too) is equivalent, since the key is empty there. |
-| 2.4 Live suite | **Run live 2026-12-19** with Keith's OK: 10 pass, InnBucks and O'mari skipped (not enabled on his test project); findings are in SPEC "Live findings". The failure test now notes `failure_code` instead of asserting it, since `Get` leaves it empty and only the webhook carries it; the filter probe gained a baseline. Written Brief: `docs/tasks/2.4-integration-suite.md`. `integration_test.go` (`//go:build integration`, package `payonify`) holds 12 `TestLive*` tests: EcoCash success and failure, OneMoney, confirm later, cancel, idempotent create, InnBucks, O'mari OTP without a number, list paging, a raw unknown-filter probe, strict decode of live bodies, not found. `NOTE:` lines are findings for SPEC. `liveKeys` (untagged, in the normal gate) refuses anything but `pk_test_`/`sk_test_` and never shows a key body; 4 mutations caught. `check.sh` vets and staticchecks with `-tags integration` (proven by a planted type error). `scripts/live.sh` sources `.env` itself and tees to gitignored `live.out`. Opus changed the `HasPreviousPage` assertion into a note and used the code consts. |
+| 2.4 Live suite | **Run live 2026-12-19** with Keith's OK: 10 pass, InnBucks and O'mari skipped (not enabled on his test project); findings are in SPEC "Live findings". The failure test now notes `failure_code` instead of asserting it, since `Get` leaves it empty and only the webhook carries it; the filter probe gained a baseline. Brief: `docs/tasks/2.4-integration-suite.md`. `integration_test.go` (`//go:build integration`, package `payonify`) holds 12 `TestLive*` tests: EcoCash success and failure, OneMoney, confirm later, cancel, idempotent create, InnBucks, O'mari OTP without a number, list paging, a raw unknown-filter probe, strict decode of live bodies, not found. `NOTE:` lines are findings for SPEC. `liveKeys` (untagged, in the normal gate) refuses anything but `pk_test_`/`sk_test_` and never shows a key body; 4 mutations caught. `check.sh` vets and staticchecks with `-tags integration` (proven by a planted type error). `scripts/live.sh` sources `.env` itself and tees to gitignored `live.out`. Opus changed the `HasPreviousPage` assertion into a note and used the code consts. |
+| Section 2 exit | Done (2026-12-19): `check.sh` passes (root 99.6%), all three fuzzers (`LocalNumber`, `Bool`, `Timestamp`) ran 30 s clean, the contract covers every schema Section 2 touched, every new error path has a golden, and SPEC's open questions are updated. Keith's explain-back is waived since 1.2b. |
+| Section 2 | **Complete** on `section-2-charges` (24 commits ahead of `main`, last `daa6b9d`). **Not merged yet: ask Keith before merging into `main`.** |
 | Sections 3 to 7 | Not started |
-
-## Next step
-
-Section 2 (Charges) on `section-2-charges`: 2.1 to 2.3 are done. 2.4 has run live and 0.7 is done. Next: close Section 2 (exit checklist in PLAN "Verification") and start Section 3. Earlier steps, for reference: (1) Keith gets a webhook.site URL (0.6) and sets it on the Payonify **test** project, (2) Keith fills `PAYONIFY_TEST_PK`, `PAYONIFY_TEST_SK` and `PAYONIFY_WEBHOOK_SECRET` in `.env`, (3) with Keith's OK, run `scripts/live.sh`, then fold its `NOTE:` lines and the two open questions into SPEC. Then 0.7 and Section 3. The rest of this paragraph is the earlier plan: 2.4 (integration suite) as listed in PLAN; before any live run, remind Keith about the webhook URL and secret (0.6, 0.7). Before any live call (2.4), remind Keith about the webhook secret (0.6, 0.7).
 
 Settled in the 0.2 grilling:
 - MIT licence.
 - `.agent/` deleted.
-- Opus did 0.2 and 0.3 directly, with no subagent.
-- The docs are committed under `docs/`.
 - Only `CLAUDE.md`, no `AGENTS.md`.
 - Section 0 goes on `main`; each later section gets its own branch.
-- The local OpenAPI copy had CRLF line endings. It was replaced with upstream's LF bytes, which are otherwise identical, and `.gitattributes` now forces LF.
-
-## Open items waiting on Keith
-
-- Permission to create the webhook.site URL (0.6).
-- **Webhook secret: remind Keith when we reach 0.6.** Payonify issues the `whsec_…` secret, not webhook.site. The order is: we create the webhook.site URL, Keith sets it on his Payonify **test** project in the dashboard, Payonify gives him the secret, and he fills in `PAYONIFY_WEBHOOK_SECRET` in `.env`. Until a webhook URL is set, every API call returns 422 `invalid_webhook` (SPEC.md, cross-cutting rules).
-
-## Secrets
-
-- Keys live in `.env` at the repo root: gitignored, mode `600`, created 2026-12-18 with empty `PAYONIFY_TEST_PK`, `PAYONIFY_TEST_SK` and `PAYONIFY_WEBHOOK_SECRET` lines. Keith fills it in by hand.
-- Claude never reads, prints or edits a filled-in `.env`, and never asks for keys in chat. Load it with `set -a && source .env && set +a`.
-- The webhook.site token also goes in `.env` at 0.6. Ask Keith to add that line himself, or to close the file first.
+- `.gitattributes` forces LF (the OpenAPI copy once had CRLF).
 
 ## Prompt for a fresh session
 
-> Read docs/HANDOFF.md, then docs/PLAN.md. We're continuing the payonify-go SDK. Start with the "Next step" section: continue Section 2 on branch section-2-charges.
+> We're continuing the payonify-go SDK (Go, repo at ~/OSC/payonify-go-sdk). Read docs/HANDOFF.md first, then docs/PLAN.md, and skim docs/SPEC.md and GLOSSARY.md. Before any new work, walk me through how the SDK runs today. Follow the "How the SDK works today" section of HANDOFF in order, pointing at the real files, and trace one `c.Charges.Create` call from `payonify.New` to the decoded `*Charge`: validation, the idempotency key, retries, response decoding and the error types. Also show me how the webhook receiver and the Cloudflare tunnel fit in. Keep it short and concrete, and stop after it for my questions. Then take "Next step": ask me about merging section-2-charges into main, and grill Section 3 (the webhook package) with me before writing any brief. Don't start the docker stack or run the live suite without asking me.

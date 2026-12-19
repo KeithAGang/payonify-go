@@ -27,15 +27,21 @@ Module `github.com/keithgang/payonify-go`, package `payonify`. Pre-release v0.
 
 Opus orchestrates. For each task: grill it with Keith where a real decision is open, write a brief in `docs/tasks/`, and have a Sonnet subagent do the test-first work. Opus then verifies the result itself (`scripts/check.sh`, mutation checks that the right tests fail, every golden file read), commits, and updates `docs/HANDOFF.md`. Since task 1.2b, Keith doesn't review diffs, approve test lists or explain back: exhaustive tests are the gate. Ask him only real decisions and external actions. Details are in `docs/PLAN.md`, under "How every task runs".
 
-## Layout (planned)
+## Layout
 
 ```
-client.go transport.go error.go types.go list.go   core (Section 1)
-charge.go checkout.go refund.go                     resources (Sections 2, 4)
-payout.go transfer.go reversal.go                   resources (Section 5)
-webhook/        signature verification, typed events (Section 3)
+client.go transport.go send.go response.go           core: client, request building, retries, responses (Section 1)
+error.go errfmt.go codes.go json.go                  errors, rustc-style %+v, error codes, the only encoding/json user
+types.go list.go pathid.go                           shared types, list paging, path ID checks
+charge.go charge_params.go charge_service.go         charges (Section 2)
+payment_method.go                                    EcoCash/OneMoney/InnBucks/O'mari helpers, LocalNumber
+integration_test.go livekeys_test.go                 live test-mode suite (-tags integration), test-key guard
+cmd/webhook-receiver/  compose.yaml                  webhook capture behind a Cloudflare tunnel (dev tool)
+webhook/        signature verification, typed events (Section 3, next)
+refund.go checkout.go payout.go transfer.go reversal.go   later sections (4, 5)
 payonifytest/   test numbers, fake server for SDK users (Section 7)
 contract/       nested module: OpenAPI contract tests (own go.mod)
+testdata/       error goldens, error codes, charge fixtures
 api/            openapi.yaml and its provenance
 docs/           PLAN, HANDOFF, SPEC, tasks/
 ```
@@ -43,7 +49,10 @@ docs/           PLAN, HANDOFF, SPEC, tasks/
 ## Commands
 
 ```
-scripts/check.sh
+scripts/check.sh                                     the gate; must pass before every commit
+scripts/live.sh                                      live test-mode suite; ask Keith first
+mkdir -p -m 700 webhooks && docker compose up -d --build   webhook receiver + tunnel; ask Keith first
+docker compose down
 ```
 
 ## json/v2
