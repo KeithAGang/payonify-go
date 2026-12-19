@@ -82,7 +82,7 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 
 ## Next step
 
-Section 2 (Charges) on `section-2-charges`: 2.1 to 2.3 are done. Open decision for Keith: should `Error`, `TransportError` and `DecodeError` carry the generated Idempotency-Key, so a caller can retry an unknown-outcome Create safely? Then 2.4 (integration suite) as listed in PLAN; before any live run, remind Keith about the webhook URL and secret (0.6, 0.7). Before any live call (2.4), remind Keith about the webhook secret (0.6, 0.7).
+Section 2 (Charges) on `section-2-charges`: 2.1 to 2.3 are done. Keith chose that `Error`, `TransportError` and `DecodeError` carry the Idempotency-Key a POST was sent with (task 2.3b, `docs/tasks/2.3b-error-idempotency-key.md`). Then 2.4 (integration suite) as listed in PLAN; before any live run, remind Keith about the webhook URL and secret (0.6, 0.7). Before any live call (2.4), remind Keith about the webhook secret (0.6, 0.7).
 
 Settled in the 0.2 grilling:
 - MIT licence.
