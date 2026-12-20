@@ -41,7 +41,7 @@ We go one section at a time. Each section breaks into small tasks. Every task is
 | `*Error` | API returned non-2xx | `Op, Method, Path, HTTPStatus, Type, Code, Message, Param, DocURL, RequestID, Attempts`, plus a `Hint` looked up from the code |
 | `*TransportError` | network failure or timeout after all retries | Says how many attempts ran. Tells apart three cases: the 30 s per-attempt timeout, the caller's ctx being cancelled, and a connection error. Wraps the cause, so `errors.Is(err, context.DeadlineExceeded)` works |
 | `*DecodeError` | 2xx response, but the body doesn't match our struct (shape drift) | Field path, expected type, a truncated snippet of the body, and the request ID |
-| Sentinels | `ErrBrokenCursor` (section 6) and `webhook.ErrSignatureMismatch` / `ErrTimestampTooOld` / `ErrMalformedHeader` (section 3) | Wrapped with context, so `errors.Is` still matches |
+| Sentinels | `ErrBrokenCursor` (section 6) and `webhook.ErrInvalidConfig` / `ErrMalformedHeader` / `ErrSignatureMismatch` / `ErrOutsideTolerance` / `ErrWrongType` (section 3), matched by `*webhook.Error`'s `Is` | `errors.Is` matches through `%w` wrapping |
 
 **Two levels of detail.**
 - `Error()` is one line, following Go conventions (lowercase, no trailing period):
@@ -271,7 +271,7 @@ Also settled for 2.1 (Opus's defaults, told to Keith):
 ## Sections 2 to 7 (detailed when we reach each one)
 
 2. **Charges**: detailed in "Section 2" below.
-3. **`webhook` package**: `ConstructEvent`, the nanosecond `t`, tolerance tested with synctest, fuzzing the header parser, deduplication guidance, and our own receiver behind cloudflared.
+3. **`webhook` package**: detailed in "Section 3" above (done 2026-12-20). Tolerance is tested through an unexported clock option, not synctest.
 4. **Refunds and checkout sessions**: includes the 2 s read-after-create 404 retry.
 5. **Payouts, transfers (with balance) and reversals**: includes the reversal exactly-one-of check and the `balance` path guard.
 6. **`All()` iterators** (`iter.Seq2`): includes the `ErrBrokenCursor` guard.

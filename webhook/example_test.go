@@ -106,9 +106,21 @@ func ExampleConstructEvent() {
 	fmt.Println(send(exampleSecret))                      // first delivery
 	fmt.Println(send(exampleSecret))                      // duplicate, ignored
 	fmt.Println(send("whsec_signed_with_another_secret")) // bad signature
+
+	// A genuine event your code can't process gets 500 and is not marked as seen,
+	// so Payonify's retry is processed again rather than skipped.
+	broken := []byte(strings.Replace(exampleBody, `"evt_example_1"`, `"evt_example_2"`, 1))
+	broken = []byte(strings.Replace(string(broken), `"value":100`, `"value":"oops"`, 1))
+	for range 2 {
+		w := httptest.NewRecorder()
+		h(w, signedRequest(broken, exampleSecret))
+		fmt.Println(w.Code)
+	}
 	// Output:
 	// paid ch_example_1
 	// 200
 	// 200
 	// 400
+	// 500
+	// 500
 }

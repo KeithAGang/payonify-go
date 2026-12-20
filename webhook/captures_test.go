@@ -136,7 +136,12 @@ func checkCapture(t *testing.T, i int, body, headers []byte, secret string) (Eve
 		_, err = ConstructEvent(body, value, "whsec_wrong"+rest+"x", then)
 		wantKind("wrong secret", err, ErrSignatureMismatch)
 	}
-	_, err = ConstructEvent(body, value, secret) // real clock: the delivery is old
-	wantKind("real clock", err, ErrOutsideTolerance)
+	// Just outside the default tolerance, both ways. A fixed clock, so a fresh capture can't pass.
+	late := withNow(func() time.Time { return time.Unix(0, ts).Add(DefaultTolerance + time.Second) })
+	_, err = ConstructEvent(body, value, secret, late)
+	wantKind("clock past tolerance", err, ErrOutsideTolerance)
+	early := withNow(func() time.Time { return time.Unix(0, ts).Add(-DefaultTolerance - time.Second) })
+	_, err = ConstructEvent(body, value, secret, early)
+	wantKind("clock before tolerance", err, ErrOutsideTolerance)
 	return ev.Type, ok
 }
