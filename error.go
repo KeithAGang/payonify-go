@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/keithgang/payonify-go/internal/wire"
 )
 
 // ErrorType is the API's error category. It is an open set: unknown values decode fine.
@@ -218,20 +218,5 @@ func IsInvalidParam(err error) bool {
 	return IsCode(err, CodeParameterInvalid) || IsCode(err, CodeInvalidParam)
 }
 
-// clientSecretValue matches a "client_secret" string value, including one the input cuts off.
-var clientSecretValue = regexp.MustCompile(`(?s)("client_secret"\s*:\s*")(?:[^"\\]|\\.?)*("?)`)
-
-// snippet returns at most 256 bytes of b as valid UTF-8, cut on a rune boundary, with "…" if cut.
-// Every client_secret value is replaced with [redacted] before the cut.
-func snippet(b []byte) string {
-	s := strings.ToValidUTF8(string(b), "�")
-	s = clientSecretValue.ReplaceAllString(s, "${1}[redacted]${2}")
-	if len(s) <= 256 {
-		return s
-	}
-	cut := 256
-	for cut > 0 && !utf8.RuneStart(s[cut]) {
-		cut--
-	}
-	return s[:cut] + "…"
-}
+// snippet returns a scrubbed, bounded view of b. See wire.Snippet.
+func snippet(b []byte) string { return wire.Snippet(b) }

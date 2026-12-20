@@ -215,6 +215,59 @@ Also settled for 2.1 (Opus's defaults, told to Keith):
 - `paid` is a `Bool`, as tolerant as `livemode`.
 - The contract harness gains scalar type checks (spec integer → `int64` or `Timestamp`, boolean → `bool` or `Bool`, string → a string kind), recorded at 0.5 as "later, once the Section 1 types exist".
 
+## Section 3: the `webhook` package (detailed)
+
+**Settled with Keith on 2026-12-20.** Keith chose the first four; the rest are Opus's defaults, told to Keith.
+
+- **JSON lives in `internal/wire`** (Keith). `json.go`'s encode, decode and `decodeFailure`, plus `snippet` and its `client_secret` scrubbing, move to `internal/wire`. Root and `webhook` both use it, so `internal/wire` is still the only non-test file in the module that imports `encoding/json`, and there is still only one `DecodeError` type. A test enforces the import rule.
+- **Errors are `*webhook.Error` with a `Kind`** (Keith). The kinds are invalid config, malformed header, signature mismatch and outside tolerance. The sentinels `ErrInvalidConfig`, `ErrMalformedHeader`, `ErrSignatureMismatch` and `ErrOutsideTolerance` match through `errors.Is`. It follows the house design: a one-line `Error()`, a golden `%+v` with hints, `LogValue`, and a no-leak test covering the secret, the `v1` hex and the body. PLAN's old `ErrTimestampTooOld` is gone, because the check runs both ways. A body that verifies but doesn't decode is a `*payonify.DecodeError`.
+- **No `http.Handler` helper** (Keith). A runnable example shows the pattern instead: cap the body at 1 MB, call `ConstructEvent`, answer 400 on a bad signature, deduplicate on the event `id`, answer 2xx within 3 s, and answer 500 when your own work fails so Payonify retries.
+- **Tolerance** (Keith). `WithTolerance(d)` accepts 1 s to 1 h, with a default of 5 min. Zero, a negative value or anything out of range is an invalid-config error, so the replay check can't be switched off. The check is `|now − t| ≤ tolerance`, inclusive.
+- **Live proof** (Keith). A `-tags integration` test verifies the real captures in `webhooks/` with `PAYONIFY_WEBHOOK_SECRET`. The receiver stays a dumb capturer.
+- **API.**
+  - `webhook.Verify(body, header, secret, opts...) error` checks only the signature.
+  - `webhook.ConstructEvent(body, header, secret, opts...) (*Event, error)` verifies, then decodes.
+  - The clock is an unexported field, so tests can set it.
+- **Order of checks:**
+  1. the secret and options;
+  2. the header's shape;
+  3. the signature;
+  4. the tolerance.
+
+  The signature comes before the tolerance, so a forged request always reports a mismatch.
+- **Secret.** It must start with `whsec_`, have a body after the prefix and contain no whitespace. Errors show only `whsec_…`.
+- **Header.**
+  - Split on `,`, trim spaces, then split each part on its first `=`. Skip empty parts.
+  - `t` must appear exactly once, as 1 to 19 ASCII digits. The raw string is kept for signing.
+  - There must be at least one `v1`. Each `v1` must be 64 hex characters. A header passes if **any** `v1` matches, which allows for secret rotation.
+  - Unknown schemes such as `v0` are ignored. A part with no `=` is malformed.
+  - Each `v1` is hex-decoded and compared with `hmac.Equal`.
+- **Event.**
+  - `Event{ID, Type EventType, Object, Created payonify.Timestamp, Livemode payonify.Bool}`, with `data.object` kept raw and unexported.
+  - `EventType` is an open set with consts for all 13 types.
+  - `ev.Charge()` decodes `data.object` for `charge.*` types and returns an error for any other type.
+  - `ev.RawObject()` returns a copy of the raw bytes, for resources the SDK doesn't model yet.
+  - `ConstructEvent` refuses a verified body with no `id`, no `type` or no `data.object`.
+  - The other accessors arrive with Sections 4 and 5.
+- **No contract check.** `openapi.yaml` has no webhook or event schema. The hand-written fixtures and the 6 real captures, all of which decode strictly into `Charge` (checked 2026-12-20), are the source of truth.
+- **Fixtures.**
+  - Hand-written synthetic bodies in `webhook/testdata/`, using test numbers, `example.com` emails and made-up IDs.
+  - They are signed at test time with a test secret.
+  - Nothing is copied from `webhooks/`, and above all no `.headers` file, since those carry `Cf-Connecting-Ip` and `X-Forwarded-For`.
+- **Deduplication** is documentation and an example only. The SDK stores nothing.
+
+**Tasks:**
+
+- **3.0 `internal/wire`:** a move with no behaviour change, plus the import-rule test.
+- **3.1 `Verify`:** the secret and tolerance checks, the header parser (fuzzed), the HMAC, `*Error` with its kinds, `Is`, and a one-line `Error()`.
+- **3.2 Formatting:** `%+v` goldens with hints, `LogValue`, and the no-leak test.
+- **3.3 Events:** `Event`, `EventType`, `ConstructEvent`, `Charge()`, `RawObject()` and the fixtures.
+- **3.4 Exit:**
+  - the integration test over the captures;
+  - the handler and deduplication examples;
+  - fuzzing for 30 s;
+  - updates to SPEC, GLOSSARY and HANDOFF.
+
 ## Sections 2 to 7 (detailed when we reach each one)
 
 2. **Charges**: detailed in "Section 2" below.

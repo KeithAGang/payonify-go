@@ -31,13 +31,14 @@ Opus orchestrates. For each task: grill it with Keith where a real decision is o
 
 ```
 client.go transport.go send.go response.go           core: client, request building, retries, responses (Section 1)
-error.go errfmt.go codes.go json.go                  errors, rustc-style %+v, error codes, the only encoding/json user
+error.go errfmt.go codes.go json.go                  errors, rustc-style %+v, error codes, thin JSON wrappers
+internal/wire/                                       the only non-test encoding/json importer (encode, decode, scrubbed snippets)
 types.go list.go pathid.go                           shared types, list paging, path ID checks
 charge.go charge_params.go charge_service.go         charges (Section 2)
 payment_method.go                                    EcoCash/OneMoney/InnBucks/O'mari helpers, LocalNumber
 integration_test.go livekeys_test.go                 live test-mode suite (-tags integration), test-key guard
 cmd/webhook-receiver/  compose.yaml                  webhook capture behind a Cloudflare tunnel (dev tool)
-webhook/        signature verification, typed events (Section 3, next)
+webhook/        signature verification, typed events (Section 3)
 refund.go checkout.go payout.go transfer.go reversal.go   later sections (4, 5)
 payonifytest/   test numbers, fake server for SDK users (Section 7)
 contract/       nested module: OpenAPI contract tests (own go.mod)
@@ -57,4 +58,4 @@ docker compose down
 
 ## json/v2
 
-Use `encoding/json` v1 for now. Move to `encoding/json/v2` when the floor goes to Go 1.27 (around May 2027). Keep every encode and decode behind one file, so that move stays small.
+Use `encoding/json` v1 for now. Move to `encoding/json/v2` when the floor goes to Go 1.27 (around May 2027). Keep every encode and decode behind `internal/wire/wire.go`, so that move stays one file. `imports_test.go` enforces it.
