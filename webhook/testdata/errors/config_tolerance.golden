@@ -1,0 +1,3 @@
+webhook: Verify: invalid config
+   = rule: tolerance must be between 1s and 1h0m0s, got 0s
+   = help: use the project's webhook signing secret exactly as the dashboard shows it, whsec_ prefix included; WithTolerance takes 1s to 1h

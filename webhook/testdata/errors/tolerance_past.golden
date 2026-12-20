@@ -1,0 +1,5 @@
+webhook: Verify: outside tolerance
+   = rule: t is 6m0s in the past; tolerance is 5m0s
+   = skew: 6m0s (t in the past)
+   = tolerance: 5m0s
+   = help: check this server's clock (NTP); Payonify signs each retry with a fresh t, so a stale t means a replay or a clock that is off

@@ -1,0 +1,3 @@
+webhook: Verify: malformed header
+   = rule: t is missing
+   = help: pass the header value exactly as received: r.Header.Get(webhook.SignatureHeader)
