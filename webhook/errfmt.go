@@ -39,6 +39,8 @@ func (k Kind) hint() string {
 		return "pass the raw request body, read before any JSON decoding, and the secret of the project (and mode) that sent it; answer 400, which Payonify never retries"
 	case KindOutsideTolerance:
 		return "check this server's clock (NTP); Payonify signs each retry with a fresh t, so a stale t means a replay or a clock that is off"
+	case KindWrongType:
+		return "use the accessor that matches ev.Type, or RawObject for types this SDK doesn't model yet"
 	}
 	return ""
 }

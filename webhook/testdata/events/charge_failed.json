@@ -1,0 +1,48 @@
+{
+  "id": "evt_test_0001",
+  "type": "charge.failed",
+  "object": "event",
+  "created": 1797708483,
+  "livemode": "false",
+  "data": {
+    "object": {
+      "id": "ch_test_0001",
+      "object": "charge",
+      "status": "failed",
+      "amount": {
+        "value": 100,
+        "currency": "usd"
+      },
+      "created": 1797708468,
+      "description": null,
+      "metadata": null,
+      "cancellation_reason": null,
+      "payment_method": "mobile_money",
+      "receipt_email": null,
+      "statement_descriptor": null,
+      "return_url": null,
+      "cancelled_at": null,
+      "paid": false,
+      "shipping": null,
+      "client_secret": "ch_test_0001_secret_LEAKCANARY01",
+      "refund_reference": null,
+      "livemode": "false",
+      "failure_code": "payment_failed",
+      "failure_reason": null,
+      "payment_method_details": {
+        "type": "mobile_money",
+        "mobile_money": {
+          "type": "c2b",
+          "reference": "REF-TEST-0001",
+          "brand": "EcoCash",
+          "merchant_name": "Test Merchant",
+          "head_name": null,
+          "network": "Econet",
+          "merchant_code": "000000",
+          "merchant_number": "770000000",
+          "customer_number": "771111111"
+        }
+      }
+    }
+  }
+}

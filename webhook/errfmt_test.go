@@ -27,6 +27,7 @@ func goldenCases() map[string]error {
 		"tolerance_past":       Verify(testBody, h, testSecret, at(testTime().Add(6*time.Minute))),
 		"tolerance_future": Verify(testBody, h, testSecret,
 			at(testTime().Add(-2*time.Minute)), WithTolerance(time.Minute)),
+		"wrong_type":   wrongTypeCase(),
 		"unknown_kind": &Error{Op: "Verify", Kind: Kind(9), Rule: "x"},
 	}
 }
@@ -159,6 +160,7 @@ func TestNoLeakEverywhere(t *testing.T) {
 	add(Verify([]byte(bodyCanary), hdr, secret, now), hdr)
 	add(Verify(testBody, hdr, "whsec_x"+tail, now), hdr)
 	add(Verify(testBody, hdr, secret, now, WithTolerance(0)), hdr)
+	add(wrongTypeCase(), "")
 	bad := "t=abc, v1=" + sig
 	add(Verify(testBody, bad, secret), bad)
 	bad = "t=" + testT + ", v1=" + sig + "00"
@@ -195,4 +197,17 @@ func TestNoLeakEverywhere(t *testing.T) {
 			}
 		}
 	}
+}
+
+func wrongTypeCase() error {
+	b, err := os.ReadFile(filepath.Join("testdata", "events", "refund_succeeded.json"))
+	if err != nil {
+		return err
+	}
+	ev, err := ConstructEvent(b, "t="+testT+", v1="+sign(testSecret, testT, b), testSecret, at(testTime()))
+	if err != nil {
+		return err
+	}
+	_, err = ev.Charge()
+	return err
 }

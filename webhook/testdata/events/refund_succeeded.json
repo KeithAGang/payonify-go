@@ -1,0 +1,20 @@
+{
+  "id": "evt_test_0004",
+  "type": "refund.succeeded",
+  "object": "event",
+  "created": 1797708483,
+  "livemode": "false",
+  "data": {
+    "object": {
+      "id": "re_test_0004",
+      "object": "refund",
+      "status": "succeeded",
+      "amount": {
+        "value": 50,
+        "currency": "usd"
+      },
+      "charge": "ch_test_0001",
+      "created": 1797708470
+    }
+  }
+}
