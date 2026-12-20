@@ -243,7 +243,7 @@ Verification, exactly as documented:
 2. `t` is a Unix timestamp in **nanoseconds**. Keep the raw string for signing.
 3. Signed payload = `t + "." + rawBody`, using the raw bytes and never re-encoded JSON.
 4. Compute HMAC-SHA256 with the `whsec_…` secret, hex-encode it, and compare to `v1` with `hmac.Equal`.
-5. Reject if `now − t/1e9` is over the tolerance (5 minutes recommended).
+5. Reject if `now − t/1e9` is over the tolerance (5 minutes recommended). The SDK checks both directions, `|now − t| ≤ tolerance`, because clocks drift either way (see below).
 
 **Checked live on 2026-12-19 (task 0.7)** against 6 real deliveries (5 `charge.succeeded`/`charge.failed` from the 2.4 run, plus one more `charge.failed` from a re-run):
 - The HMAC key is the **whole** `whsec_…` string, prefix included. Neither the part after `whsec_` nor its base64 decoding matches.
@@ -251,6 +251,8 @@ Verification, exactly as documented:
 - The signed payload is `t + "." + rawBody`.
 - Each header carries one `v1`.
 - **Clock skew:** `t` was about 4 s *ahead* of the receiver's clock, because the local WSL clock ran 4 s behind both Payonify's and Cloudflare's `Date` headers. The tolerance check must therefore allow skew both ways, `|now − t| ≤ tolerance`, not only a `t` in the past.
+
+**No schema in the OpenAPI file.** `api/openapi.yaml` describes webhooks only in prose; it has no event or envelope schema. The SDK’s `Event` type is checked against hand-written fixtures and the 6 real captures instead. All 6 captured `data.object` values decode strictly into `Charge` (2026-12-20). In both the envelope and the object, `created` is Unix seconds (10 digits), unlike the signature’s nanosecond `t`. `livemode` is the string `"false"`, and the object’s `payment_method` is a string (`"mobile_money"`).
 
 Delivery: you must return a 2xx within **3 s**. A 4xx is never retried, including the 400 you return for a bad signature. 3xx, 5xx, timeouts and connection failures are retried, for up to 10 attempts over about 20 minutes, each with a fresh `t`. Duplicates happen, so deduplicate on event `id`. Webhooks don’t count toward the rate limit.
 
@@ -287,7 +289,7 @@ payonify-go/
 | Dates | `List` params take `time.Time` and format it as `YYYY-MM-DD` in Africa/Harare (fixed UTC+2) | The docs read filter dates as UTC+2 |
 | Pagination | `Charges.List` returns one page; `Charges.All(ctx, params)` returns `iter.Seq2[*Charge, error]`. Stop with `ErrBrokenCursor` if `has_next_page` is true but `end_cursor` is null | The docs’ own examples show that state; following it naively would loop forever |
 | Path IDs | `url.PathEscape` and an empty-ID check; `Transfers.Get` rejects `"balance"` | Avoids hitting the balance route by accident |
-| Webhooks | `webhook.ConstructEvent(body, sigHeader, secret, tolerance)` returns `*Event`; `ev.Charge()`, `ev.Payout()` and so on decode `data.object` | Encodes the nanosecond timestamp and raw-body rules once, correctly |
+| Webhooks | Built in Section 3 (2026-12-20): `webhook.Verify(body, header, secret, opts...)` and `webhook.ConstructEvent(...)` returning `*Event`; `ev.Charge()` decodes `data.object` (the other resources arrive with Sections 4 and 5; `ev.RawObject()` until then). Tolerance is `WithTolerance`, 1 s to 1 h, default 5 min, and can’t be switched off | Encodes the nanosecond timestamp and raw-body rules once, correctly |
 | Response metadata | Every result exposes `LastResponse` with the status, headers and `x-request-id` | Support asks for the request ID |
 | Testing | `httptest` fixtures copied from the doc examples, a table test per endpoint, an opt-in integration suite gated on `PAYONIFY_TEST_SK` | Runs offline in CI; live tests use only test keys |
 | Versioning | Start at v0.1.0, module `github.com/<you>/payonify-go`, document that minor releases may break before 1.0 | Same policy as the official SDKs |

@@ -127,6 +127,14 @@ _Avoid_: Refund, clawback, cancellation
 Payonify's signed notice that something happened to one object, such as a **Charge** succeeding. It is the only source of the final outcome of a money-moving call.
 _Avoid_: Webhook, notification, callback
 
+**Signing secret**:
+The **Project**'s `whsec_…` secret. Payonify signs every **Webhook** with it, and the whole string, prefix included, is the HMAC key.
+_Avoid_: webhook key, endpoint secret, signature key
+
+**Signature**:
+The `Payonify-Signature` header of a **Webhook**: `t` (Unix nanoseconds) and one or more `v1` (hex HMAC-SHA256 of `t + "." + raw body`). A **Webhook** is genuine when any `v1` matches and `t` is within the tolerance of now, in either direction.
+_Avoid_: hash, HMAC header
+
 **Webhook**:
 The HTTP delivery of an **Event** to the **Project**'s webhook URL.
 _Avoid_: Event, hook, callback
