@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-19, end of day. **Section 2 is complete** on branch `section-2-charges`, not yet merged into `main`. The receiver and tunnel are stopped.
+Last updated: 2026-12-20. **Section 3 (the `webhook` package) is complete** on branch `section-3-webhook`, not yet merged into `main`. Section 2 was fast-forwarded into `main` on 2026-12-20 (`3bf9889`). The receiver and tunnel are stopped.
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -55,17 +55,28 @@ This is the walk-through to give Keith at the start of a session, in this order,
 7. **Live test mode** (`integration_test.go`, `scripts/live.sh`).
    - 12 `TestLive*` tests behind `//go:build integration`. They refuse anything but `pk_test_`/`sk_test_` keys.
    - First run on 2026-12-19: 10 pass, and InnBucks and O'mari skip because they aren't enabled on Keith's project.
-8. **Webhooks so far** (`cmd/webhook-receiver`, `compose.yaml`).
-   - Our receiver saves each delivery byte for byte to the gitignored `webhooks/` folder.
+8. **The webhook receiver** (`cmd/webhook-receiver`, `compose.yaml`).
+   - Our receiver saves each delivery byte for byte to the gitignored `webhooks/` folder. It verifies nothing.
    - A Cloudflare tunnel (dashboard-managed, on Keith's domain) exposes it. The hostname is deliberately not in the repo; Keith knows it.
-   - 0.7 verified the signature rules on 6 real deliveries. The `webhook` package itself is Section 3.
+9. **The `webhook` package** (`webhook/`, Section 3).
+   - `webhook.Verify(body, header, secret, opts...)` checks things in this order:
+     1. the secret (`whsec_…`) and the options;
+     2. the `Payonify-Signature` header's shape;
+     3. the HMAC-SHA256 of `t + "." + rawBody`, keyed with the whole secret (any `v1` may match);
+     4. `|now − t| ≤ tolerance`, where `t` is nanoseconds, the default is 5 min, and the range is 1 s to 1 h with no way to switch it off.
+   - `webhook.ConstructEvent` verifies, then decodes the envelope into an `*Event`. `ev.Charge()` decodes a `charge.*` event's object, and `ev.RawObject()` returns a copy of the object for everything else.
+   - Failures are `*webhook.Error` with a `Kind` and `errors.Is` sentinels (`ErrInvalidConfig`, `ErrMalformedHeader`, `ErrSignatureMismatch`, `ErrOutsideTolerance`, `ErrWrongType`). They come with rustc-style goldens in `webhook/testdata/errors/`. A verified body that doesn't decode is a `*payonify.DecodeError`.
+   - All JSON goes through `internal/wire`, the only non-test `encoding/json` importer, as `imports_test.go` enforces. It also scrubs `client_secret` out of snippets.
+   - `webhook/example_test.go` shows a correct receiver handler.
+   - `scripts/captures.sh` verifies the real captures in `webhooks/`: 6 of 6 passed on 2026-12-20.
 
 ## How to run things
 
 | What | Command | Notes |
 | --- | --- | --- |
 | The gate | `scripts/check.sh` | Go 1.26.12 via `GOTOOLCHAIN`. It needs the network (module proxy, `vuln.go.dev`). It must exit 0 before every commit. |
-| Fuzzers | `GOTOOLCHAIN=go1.26.12 go test -run '^$' -fuzz '^FuzzLocalNumber$' -fuzztime 30s .` | Also `FuzzBoolUnmarshal` and `FuzzTimestampUnmarshal`. |
+| Fuzzers | `GOTOOLCHAIN=go1.26.12 go test -run '^$' -fuzz '^FuzzLocalNumber$' -fuzztime 30s .` | Also `FuzzBoolUnmarshal` and `FuzzTimestampUnmarshal` in root, and `FuzzParseHeader` in `./webhook/`. |
+| Capture check | `scripts/captures.sh` | Local only: verifies `webhooks/*.body` with `PAYONIFY_WEBHOOK_SECRET` from `.env`. It makes no Payonify calls and prints only capture numbers and counts. |
 | Webhook stack up | `mkdir -p -m 700 webhooks && docker compose up -d --build` | **This opens a public endpoint: ask Keith first.** Compose reads only `RECEIVER_PATH_TOKEN` and `CLOUDFLARE_TUNNEL_TOKEN` from `.env`. |
 | Watch deliveries | `docker compose logs -f receiver` | One line per saved delivery. Files go in `webhooks/`. |
 | Webhook stack down | `docker compose down` | Saved deliveries stay in `webhooks/`. |
@@ -73,19 +84,19 @@ This is the walk-through to give Keith at the start of a session, in this order,
 
 ## Next step
 
-1. **Ask Keith whether to merge `section-2-charges` into `main`** (a fast-forward, as Section 1 was). Then make the branch for Section 3.
-2. **Section 3, the `webhook` package.** Grill it with Keith first, then write briefs as usual. Facts it builds on, all checked live (SPEC "Webhooks"):
-   - The header is `Payonify-Signature: t=<ts>, v1=<hex>`.
-   - `t` is in **nanoseconds**. The payload is `t + "." + rawBody`, and the HMAC-SHA256 key is the **whole** `whsec_…` string.
-   - **Clock skew goes both ways:** Keith's WSL clock ran 4 s slow. So the tolerance check is `|now − t| ≤ tolerance`, not only "too old".
-   - Payonify needs a 2xx within 3 s and never retries a 4xx. Duplicates happen, so deduplicate on event `id`.
-   - **Test data:** the 6 real deliveries in `webhooks/` can't be committed as fixtures, because checking them needs the secret. Commit synthetic fixtures signed with a test secret. Optionally, add an integration-tagged test that verifies the real captures, using `PAYONIFY_WEBHOOK_SECRET` from the environment.
-   - The 0.7 throwaway script is not in the repo; it lived in the session scratchpad. Its logic is described in SPEC.
-3. Then Sections 4 to 7, as listed in PLAN.
+1. **Ask Keith whether to merge `section-3-webhook` into `main`** (a fast-forward, as Sections 1 and 2 were). Then make the branch for Section 4.
+2. **Section 4, refunds and checkout sessions.** Grill it with Keith first, then write briefs as usual. Section 4 also adds `ev.Refund()` and `ev.CheckoutSession()` to `webhook/event.go`, following the shape of `ev.Charge()`. SPEC and PLAN hold what it builds on:
+   - the 2 s read-after-create 404 retry on `Checkout.Sessions.Get`;
+   - a `checkout.failed` event that can be followed by a `checkout.succeeded` for the same session;
+   - the open question of one session to one charge.
+3. Then Sections 5 to 7, as listed in PLAN.
 
 ## Open items waiting on Keith (or on Payonify)
 
-- **Merging Section 2 into `main`.**
+- **Merging Section 3 into `main`.**
+- **Known gaps from Section 3**, small and not blocking:
+  - The root `DecodeError` hint and its one-line message say "response" and "request id", which reads oddly for a webhook body. Fixing it means a `DecodeError` field or a hint per op.
+  - `Timestamp` and `Bool` report their own decode errors, so such a `DecodeError` has no Field, Want or Got; only the cause and the snippet. This is true in root too.
 - **InnBucks and O'mari** aren't enabled on Keith's test project (422 `invalid_payment_method`). There is no self-serve switch, so Keith asks team@payonify.com. Once they are enabled, re-run `scripts/live.sh`: `TestLiveInnBucks` and `TestLiveOmari` then answer SPEC's O'mari open question.
 - **`failure_code` on `Get`:** it stays empty for a failed charge, while the webhook carries it. This is a question for Payonify (SPEC open questions).
 - **Optional:** Keith can fix the WSL clock drift with `sudo hwclock -s`.
@@ -118,6 +129,8 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | Errors | rustc-level clarity, with five error types: `ConfigError`, `ValidationError`, `Error`, `TransportError`, `DecodeError`. See "Error design" in `docs/PLAN.md`. Failed POSTs carry `IdempotencyKey` (Keith, 2.3b). |
 | Nullable fields | Plain values (`""`) unless absence means something (`*Timestamp`, nested objects). This replaces SPEC's earlier "pointers everywhere". |
 | Enums | Open sets with consts. The exception is list filters, which are **closed**, because the API answers an unknown filter value with 200 and an empty list. |
+| JSON | Only `internal/wire/wire.go` imports `encoding/json` (non-test files). Root and `webhook` go through it (Keith, 2026-12-20). |
+| Webhook verification | `*webhook.Error` with a `Kind`; tolerance 1 s to 1 h, default 5 min, symmetric, never off; any `v1` may match; signature checked before tolerance; no `http.Handler` helper, an example instead (Keith, 2026-12-20). |
 | Webhook receiver | Our own receiver (`cmd/webhook-receiver`) behind a dashboard-managed Cloudflare tunnel on Keith's domain, run with `docker compose` (2026-12-19; replaces webhook.site). The domain stays out of the repo. |
 | Attribution | None on commits or PRs. `.claude/settings.local.json` enforces it. |
 | The gate | `scripts/check.sh`, on Go 1.26.12 through `GOTOOLCHAIN`. Steps: version check, gofmt (the 1.26 copy), vet and staticcheck (the root with `-tags integration`), `go test -race -shuffle=on` plus a coverage total (no threshold), `go mod tidy -diff`, govulncheck, for `.` and `contract`. It stops at the first failure, never reads `.env`, and has no skip paths: offline means it fails. |
@@ -171,8 +184,15 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 2.3b Key on errors | Done (2026-12-19), Keith's choice. Brief: `docs/tasks/2.3b-error-idempotency-key.md`. `Error`, `TransportError` and `DecodeError` gain `IdempotencyKey`, set only in `request` for POSTs, so a caller can retry an unknown-outcome call with `WithIdempotencyKey(err.IdempotencyKey)`. `%+v` adds `= idempotency key: … (pass it to WithIdempotencyKey to retry safely)`; `LogValue` adds `idempotency_key`. Existing goldens unchanged; three new ones. `ExampleTransportError_retry` shows the pattern. 7 of 8 mutations caught; the survivor (set on GETs too) is equivalent, since the key is empty there. |
 | 2.4 Live suite | **Run live 2026-12-19** with Keith's OK: 10 pass, InnBucks and O'mari skipped (not enabled on his test project); findings are in SPEC "Live findings". The failure test now notes `failure_code` instead of asserting it, since `Get` leaves it empty and only the webhook carries it; the filter probe gained a baseline. Brief: `docs/tasks/2.4-integration-suite.md`. `integration_test.go` (`//go:build integration`, package `payonify`) holds 12 `TestLive*` tests: EcoCash success and failure, OneMoney, confirm later, cancel, idempotent create, InnBucks, O'mari OTP without a number, list paging, a raw unknown-filter probe, strict decode of live bodies, not found. `NOTE:` lines are findings for SPEC. `liveKeys` (untagged, in the normal gate) refuses anything but `pk_test_`/`sk_test_` and never shows a key body; 4 mutations caught. `check.sh` vets and staticchecks with `-tags integration` (proven by a planted type error). `scripts/live.sh` sources `.env` itself and tees to gitignored `live.out`. Opus changed the `HasPreviousPage` assertion into a note and used the code consts. |
 | Section 2 exit | Done (2026-12-19): `check.sh` passes (root 99.6%), all three fuzzers (`LocalNumber`, `Bool`, `Timestamp`) ran 30 s clean, the contract covers every schema Section 2 touched, every new error path has a golden, and SPEC's open questions are updated. Keith's explain-back is waived since 1.2b. |
-| Section 2 | **Complete** on `section-2-charges` (24 commits ahead of `main`, last `daa6b9d`). **Not merged yet: ask Keith before merging into `main`.** |
-| Sections 3 to 7 | Not started |
+| Section 2 | **Complete** and merged into `main` (fast-forward to `3bf9889`, 2026-12-20, Keith's OK). |
+| Section 3 grilling | Done (2026-12-20). Keith chose: `internal/wire` for JSON, `*webhook.Error` with a `Kind`, an example in place of an `http.Handler` helper, refusing a zero tolerance, and an integration test over the captures. The rest are Opus's defaults. All are in PLAN, "Section 3". |
+| 3.0 `internal/wire` | Done (2026-12-20), `35996a0`. Brief: `docs/tasks/3.0-internal-wire.md`. `json.go`'s helpers and `snippet` moved to `internal/wire`; root keeps one-line wrappers. `imports_test.go` fails if any other non-test file imports `encoding/json` (or `encoding/json/...`). 7 of 7 mutations caught. 55 production lines, 46 of them moved. |
+| 3.1 `Verify` | Done (2026-12-20), `fec1adb`. Brief: `docs/tasks/3.1-webhook-verify.md`. The secret, tolerance, header parser, HMAC and symmetric tolerance checks; `*Error` with `Kind`, `Is` and a one-line `Error()`. The subagent wrote tests first (red with stubs). It found a bug in the brief: `"0"+t` is 20 digits; the test now uses `"0"+t[1:]`. 14 of 14 mutations caught. `FuzzParseHeader` ran 30 s clean. About 150 production lines. |
+| 3.2 Formatting | Done (2026-12-20), `41745f3`. Brief: `docs/tasks/3.2-webhook-error-format.md`. `%+v` block with a fixed help line per `Kind`, `LogValue`, 7 goldens built through `Verify`, and a no-leak test (secret, `v1` hex, body, header; every verb and both slog handlers). 8 of 8 mutations caught, 3 of them planted leaks. One plant (`*e` in `%#v`) was equivalent; re-planted as `e`, it was caught (stack overflow). 80 lines. |
+| 3.3 Events | Done (2026-12-20), `03954ca`. Brief: `docs/tasks/3.3-webhook-events.md`. `Event`, 13 `EventType` consts, `ConstructEvent` (verify, then decode; required `id` starting `evt_`, `type`, and `data.object` as an object), `Charge()` (`KindWrongType` for other types), `RawObject()` (a copy). Six synthetic fixtures. Opus changes: `[]` no longer shows the unexported `webhook.envelope` in Want. Opus added `TestEventDoesNotAliasBody` after the no-copy `UnmarshalJSON` mutation survived. 12 of 12 caught after that. 120 lines. |
+| 3.4 Exit | Done (2026-12-20), `f1a45a6`. Brief: `docs/tasks/3.4-webhook-exit.md`. `TestCaptures` (`-tags integration`) via `scripts/captures.sh`: **6 of 6 real deliveries verify and decode** (4 `charge.succeeded`, 2 `charge.failed`), and the tampered, unprefixed, wrong-secret and real-clock variants are each refused. Two planted faults (key without prefix, `t` read as seconds) make it fail on the real data. Examples: `ExampleVerify` and `ExampleConstructEvent`. Opus fixed the handler to record the event id only **after** the work succeeds; the brief's `LoadOrStore` first would have lost an event whose processing failed. All four fuzzers ran 30 s clean. `check.sh`: root 99.6%, `webhook` and `internal/wire` 100%, total 98.5%. |
+| Section 3 | **Complete** on `section-3-webhook` (6 commits ahead of `main`). **Not merged yet: ask Keith.** |
+| Sections 4 to 7 | Not started |
 
 Settled in the 0.2 grilling:
 - MIT licence.
@@ -183,4 +203,4 @@ Settled in the 0.2 grilling:
 
 ## Prompt for a fresh session
 
-> We're continuing the payonify-go SDK (Go, repo at ~/OSC/payonify-go-sdk). Read docs/HANDOFF.md first, then docs/PLAN.md, and skim docs/SPEC.md and GLOSSARY.md. Before any new work, walk me through how the SDK runs today. Follow the "How the SDK works today" section of HANDOFF in order, pointing at the real files, and trace one `c.Charges.Create` call from `payonify.New` to the decoded `*Charge`: validation, the idempotency key, retries, response decoding and the error types. Also show me how the webhook receiver and the Cloudflare tunnel fit in. Keep it short and concrete, and stop after it for my questions. Then take "Next step": ask me about merging section-2-charges into main, and grill Section 3 (the webhook package) with me before writing any brief. Don't start the docker stack or run the live suite without asking me.
+> We're continuing the payonify-go SDK (Go, repo at ~/OSC/payonify-go-sdk). Read docs/HANDOFF.md first, then docs/PLAN.md, and skim docs/SPEC.md and GLOSSARY.md. Before any new work, walk me through how the SDK runs today. Follow the "How the SDK works today" section of HANDOFF in order, pointing at the real files: trace one `c.Charges.Create` call from `payonify.New` to the decoded `*Charge`, then one webhook delivery through `webhook.ConstructEvent` to `ev.Charge()`. Keep it short and concrete, and stop after it for my questions. Then take "Next step": ask me about merging section-3-webhook into main, and grill Section 4 (refunds and checkout sessions) with me before writing any brief. Be explicit about successes and failures. Don't start the docker stack or run the live suite without asking me.
