@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-20. **Section 3 (the `webhook` package) is complete** on branch `section-3-webhook`, not yet merged into `main`. Section 2 was fast-forwarded into `main` on 2026-12-20 (`3bf9889`). The receiver and tunnel are stopped.
+Last updated: 2026-12-20. **Section 3 (the `webhook` package) is complete and merged into `main`** (fast-forward to `d990725`, Keith's OK). The receiver and tunnel are stopped.
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -84,7 +84,7 @@ This is the walk-through to give Keith at the start of a session, in this order,
 
 ## Next step
 
-1. **Ask Keith whether to merge `section-3-webhook` into `main`** (a fast-forward, as Sections 1 and 2 were). Then make the branch for Section 4.
+1. **Make the branch for Section 4** (`section-4-refunds-checkout`) from `main`.
 2. **Section 4, refunds and checkout sessions.** Grill it with Keith first, then write briefs as usual. Section 4 also adds `ev.Refund()` and `ev.CheckoutSession()` to `webhook/event.go`, following the shape of `ev.Charge()`. SPEC and PLAN hold what it builds on:
    - the 2 s read-after-create 404 retry on `Checkout.Sessions.Get`;
    - a `checkout.failed` event that can be followed by a `checkout.succeeded` for the same session;
@@ -93,7 +93,6 @@ This is the walk-through to give Keith at the start of a session, in this order,
 
 ## Open items waiting on Keith (or on Payonify)
 
-- **Merging Section 3 into `main`.**
 - **Known gaps from Section 3**, small and not blocking:
   - The root `DecodeError` hint and its one-line message say "response" and "request id", which reads oddly for a webhook body. Fixing it means a `DecodeError` field or a hint per op.
   - `Timestamp` and `Bool` report their own decode errors, so such a `DecodeError` has no Field, Want or Got; only the cause and the snippet. This is true in root too.
@@ -191,7 +190,7 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 3.2 Formatting | Done (2026-12-20), `41745f3`. Brief: `docs/tasks/3.2-webhook-error-format.md`. `%+v` block with a fixed help line per `Kind`, `LogValue`, 7 goldens built through `Verify`, and a no-leak test (secret, `v1` hex, body, header; every verb and both slog handlers). 8 of 8 mutations caught, 3 of them planted leaks. One plant (`*e` in `%#v`) was equivalent; re-planted as `e`, it was caught (stack overflow). 80 lines. |
 | 3.3 Events | Done (2026-12-20), `03954ca`. Brief: `docs/tasks/3.3-webhook-events.md`. `Event`, 13 `EventType` consts, `ConstructEvent` (verify, then decode; required `id` starting `evt_`, `type`, and `data.object` as an object), `Charge()` (`KindWrongType` for other types), `RawObject()` (a copy). Six synthetic fixtures. Opus changes: `[]` no longer shows the unexported `webhook.envelope` in Want. Opus added `TestEventDoesNotAliasBody` after the no-copy `UnmarshalJSON` mutation survived. 12 of 12 caught after that. 120 lines. |
 | 3.4 Exit | Done (2026-12-20), `f1a45a6`. Brief: `docs/tasks/3.4-webhook-exit.md`. `TestCaptures` (`-tags integration`) via `scripts/captures.sh`: **6 of 6 real deliveries verify and decode** (4 `charge.succeeded`, 2 `charge.failed`), and the tampered, unprefixed, wrong-secret and real-clock variants are each refused. Two planted faults (key without prefix, `t` read as seconds) make it fail on the real data. Examples: `ExampleVerify` and `ExampleConstructEvent`. Opus fixed the handler to record the event id only **after** the work succeeds; the brief's `LoadOrStore` first would have lost an event whose processing failed. The example now sends an unprocessable event twice (500, 500), and reverting to `LoadOrStore` fails it. After the advisor review, the capture test checks the tolerance with a fixed clock (±(5 min + 1 s)) instead of the real clock, so a fresh capture can't make it fail. The 413 path of the example handler is never driven (known). All four fuzzers ran 30 s clean. `check.sh`: root 99.6%, `webhook` and `internal/wire` 100%, total 98.5%. |
-| Section 3 | **Complete** on `section-3-webhook` (6 commits ahead of `main`). **Not merged yet: ask Keith.** |
+| Section 3 | **Complete** and merged into `main` (fast-forward to `d990725`, 2026-12-20, Keith's OK). |
 | Sections 4 to 7 | Not started |
 
 Settled in the 0.2 grilling:
@@ -203,4 +202,4 @@ Settled in the 0.2 grilling:
 
 ## Prompt for a fresh session
 
-> We're continuing the payonify-go SDK (Go, repo at ~/OSC/payonify-go-sdk). Read docs/HANDOFF.md first, then docs/PLAN.md, and skim docs/SPEC.md and GLOSSARY.md. Before any new work, walk me through how the SDK runs today. Follow the "How the SDK works today" section of HANDOFF in order, pointing at the real files: trace one `c.Charges.Create` call from `payonify.New` to the decoded `*Charge`, then one webhook delivery through `webhook.ConstructEvent` to `ev.Charge()`. Keep it short and concrete, and stop after it for my questions. Then take "Next step": ask me about merging section-3-webhook into main, and grill Section 4 (refunds and checkout sessions) with me before writing any brief. Be explicit about successes and failures. Don't start the docker stack or run the live suite without asking me.
+> We're continuing the payonify-go SDK (Go, repo at ~/OSC/payonify-go-sdk). Read docs/HANDOFF.md first, then docs/PLAN.md, and skim docs/SPEC.md and GLOSSARY.md. Before any new work, walk me through how the SDK runs today. Follow the "How the SDK works today" section of HANDOFF in order, pointing at the real files: trace one `c.Charges.Create` call from `payonify.New` to the decoded `*Charge`, then one webhook delivery through `webhook.ConstructEvent` to `ev.Charge()`. Keep it short and concrete, and stop after it for my questions. Then take "Next step": grill Section 4 (refunds and checkout sessions) with me before writing any brief. Be explicit about successes and failures. Don't start the docker stack or run the live suite without asking me.
