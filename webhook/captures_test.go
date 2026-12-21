@@ -103,6 +103,16 @@ func checkCapture(t *testing.T, i int, body, headers []byte, secret string) (Eve
 	if ev.Object != "event" {
 		fail("event object is not %q", "event")
 	}
+	if strings.HasPrefix(string(ev.Type), "refund.") {
+		if _, err := ev.Refund(); err != nil {
+			fail("Refund: %v", err)
+		}
+	}
+	if strings.HasPrefix(string(ev.Type), "checkout.") {
+		if _, err := ev.CheckoutSession(); err != nil {
+			fail("CheckoutSession: %v", err)
+		}
+	}
 	if rest, isCharge := strings.CutPrefix(string(ev.Type), "charge."); isCharge {
 		ch, err := ev.Charge()
 		if err != nil {

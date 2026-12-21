@@ -80,7 +80,7 @@ A mobile money network that moves the funds: EcoCash, OneMoney, InnBucks or O'ma
 _Avoid_: Network, wallet, operator
 
 **Checkout session**:
-A Payonify-hosted payment page for a fixed basket of **Line items**, which produces a **Charge** when the **Customer** pays.
+A Payonify-hosted payment page for a fixed basket of **Line items**. Creating it also creates its **Charge** (`charge_reference`, in `requires_payment_method`), which collects the money when the **Customer** pays. Expiring the session leaves that **Charge** unpaid, not cancelled (seen live 2026-12-21).
 _Avoid_: Checkout, payment page, order
 
 **Line item**:

@@ -222,6 +222,27 @@ From the first run of the 2.4 suite (`scripts/live.sh`):
 - **Providers.** InnBucks and O'mari return 422 `invalid_payment_method` on Keith's test project, so their flows are untested. Neither the spec nor the dashboard shows a self-serve switch; the error says "isn't available on your account yet", and approvals go through team@payonify.com.
 - **Webhooks.** Five deliveries arrived (4 `charge.succeeded`, 1 `charge.failed`), each with a `Payonify-Signature` header. The envelope keys are `id`, `object`, `type`, `created`, `livemode` and `data`.
 
+### Live findings, Section 4 (test mode, 2026-12-21)
+
+From the Section 4 run of `scripts/live.sh`: 21 tests passed, and InnBucks and O'mari were skipped (still not enabled).
+
+- **Refunds.**
+  - A refund of a 100 USD-cent EcoCash charge came back as **102**: what the customer paid, fee included.
+  - It started `processing` and was `succeeded` within about 2.3 s.
+  - The charge's `refund_reference` then held the refund ID.
+  - A second refund with a fresh key got 422 `charge_already_refunded`. A charge that collected nothing got `charge_invalid_state`.
+  - Two real `refund.succeeded` webhooks decode strictly into `Refund`, with `refund_details` present.
+- **`failure_code` on `Charges.Get` is now set.** A failed EcoCash charge (`771111113`) showed `payment_failed` both on first sight and 10 s later; on 2026-12-19 it was empty. The open question is closed for now.
+- **Checkout sessions.**
+  - Create, Get, Expire and List behave as documented.
+  - The success URL's `{CHECKOUT_SESSION_ID}` is replaced.
+  - A second Expire is 422 `checkout_session_already_expired`.
+  - Without `expand`, the create response has **no `line_items` key at all**.
+  - After the session expired, its charge was still `requires_payment_method` (not `cancelled`).
+- **No 404 straight after create.** In 3 probes, raw GETs straight after create succeeded at once (the first 200 at 400 to 1,400 ms, which is just the request's own latency). The SDK's 10 s retry stays as a cheap safety net, because SPEC's "saved in the background" note comes from Payonify's docs.
+- **A validation 422 can carry `"message":{}`, an object instead of a string.** Example: a checkout create with a 1-character line-item name got `{"error":{"code":"parameter_invalid","message":{},"type":"invalid_request_error","param":"line_items",…}}`. The SDK first treated that body as unreadable and lost the code. It now decodes a non-string `message` as `""`, so `IsCode` and `IsInvalidParam` still work.
+- **Array params aren't indexed.** In the same 422, `param` was just `line_items`, not `line_items[1].name`. The SDK's own validation, which runs first, names the item (`line_items[1].name`).
+
 ## Webhooks
 
 Payonify sends 13 event types to your project’s webhook URL, signed with HMAC-SHA256. For every `async` call in the catalogue, the webhook is the only source of the final status.
@@ -312,7 +333,8 @@ The OpenAPI file closed the schema gaps: payment-method shapes, the O’mari OTP
 
 - [ ] O'mari confirm with an OTP: the schema marks `omari.mobile_number` required, but the confirm example sends only `otp`. The SDK follows the example. Not checked yet: O'mari isn't enabled on Keith's test project (422 `invalid_payment_method`).
 - [x] Unknown `status` or `currency` filter: 200 with an empty list, no 422 (live, 2026-12-19). The SDK refuses unknown values.
-- [ ] Is `failure_code` ever set on `Charges.Get`? Live it stayed `""` even 10 s after `failed`, while the `charge.failed` webhook carried `payment_failed`. Ask team@payonify.com.
+- [x] Is `failure_code` ever set on `Charges.Get`? On 2026-12-19 it stayed `""` even 10 s after `failed`. On 2026-12-21 it was `payment_failed` on first sight, so Payonify seems to have fixed it. The webhook carries it too.
+- [ ] Why does a validation 422 sometimes send `"message":{}` instead of a string (seen 2026-12-21 on checkout create)? Ask team@payonify.com. The SDK tolerates it.
 - [ ] Why the publishable key travels with the secret on server calls, and which calls a publishable key alone may make (`client_secret` is “for the frontend”, but no client endpoint is documented).
 - [ ] `idempotency_error` and `rate_limit_error` appear on the errors page but not in the spec’s error-type enum. What status does an idempotency conflict return (the Node SDK assumes 409)?
 - [ ] The pagination examples still show `has_next_page: true` with `end_cursor: null`. Bug, or a real last-page state?
