@@ -1,0 +1,9 @@
+{
+  "valid": true,
+  "recipient": {
+    "first_name": null,
+    "last_name": null,
+    "account_status": "inactive",
+    "mobile_number": null
+  }
+}

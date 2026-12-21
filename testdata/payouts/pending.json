@@ -1,0 +1,23 @@
+{
+  "id": "po_pending000000000000000001",
+  "object": "payout",
+  "amount": {"value": 5000, "currency": "usd"},
+  "livemode": "false",
+  "created": 1746702317,
+  "status": "pending",
+  "description": "Monthly salary payment",
+  "metadata": {"employee_id": "12345"},
+  "destination_details": {
+    "type": "mobile_money",
+    "mobile_money": {
+      "brand": "EcoCash",
+      "reference": null,
+      "recipient_number": "772111111",
+      "recipient_name": null,
+      "channel_number": null,
+      "network": "Econet"
+    }
+  },
+  "failure_code": null,
+  "failure_message": null
+}

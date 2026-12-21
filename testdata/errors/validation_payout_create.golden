@@ -1,0 +1,17 @@
+payonify: Payouts.Create: 5 invalid params, request not sent
+  --> param: amount
+   = rule: must be at least 1
+   = got: 0
+   = help: amounts are in minor units: 100 is 1.00
+  --> param: currency
+   = rule: is required
+  --> param: description
+   = rule: must be at most 150 characters
+   = got: 151 characters
+  --> param: metadata
+   = rule: must have at most 5 keys
+   = got: 6 keys
+  --> param: destination.mobile_money.ecocash.mobile_number
+   = rule: must be a Local number: 9 digits starting with 7
+   = got: "+27 82 123 4567"
+   = help: write it without the country code, such as 772111111

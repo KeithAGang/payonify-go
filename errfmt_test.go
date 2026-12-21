@@ -52,6 +52,10 @@ func goldenCases() map[string]error {
 		"validation_refund_create": &ValidationError{Op: "Refunds.Create", Problems: RefundCreateParams{
 			Metadata: Metadata{"a": "1", "b": "2", "c": "3", "d": "4", "e": "5", "f": "6"},
 		}.validate()},
+		"validation_payout_create": &ValidationError{Op: "Payouts.Create", Problems: PayoutCreateParams{
+			Description: rep("x", 151), Metadata: Metadata{"a": "1", "b": "2", "c": "3", "d": "4", "e": "5", "f": "6"},
+			Destination: EcoCashDestination("+27 82 123 4567"),
+		}.validate()},
 		"validation_checkout_create": &ValidationError{Op: "Checkout.Sessions.Create", Problems: everyCheckoutProblem().validate()},
 		"validation_no_op": &ValidationError{Problems: []Problem{
 			{Param: "amount", Rule: "must be greater than 0", Got: "0"},

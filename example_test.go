@@ -204,3 +204,40 @@ func ExampleCheckoutSessionService_Create() {
 	fmt.Println(s.Status, s.URL)
 	// Output: open https://checkout.payonify.com/c/cs_test_123
 }
+
+// A payout pays the recipient: a second Create with a different key pays again. Make the key from your own
+// payout ID, and check the name behind the number first.
+func ExamplePayoutService_Create() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/payouts/validate" {
+			_, _ = io.WriteString(w, `{"valid":true,"recipient":{"first_name":"John","last_name":"Doe","account_status":"active","mobile_number":"772111111"}}`)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"id":"po_123","object":"payout","status":"pending","amount":{"value":5000,"currency":"usd"}}`)
+	}))
+	defer srv.Close()
+	c, err := payonify.New("pk_test_example", "sk_test_example", payonify.WithBaseURL(srv.URL))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	dest := payonify.EcoCashDestination("0772 111 111")
+	who, err := c.Payouts.ValidateRecipient(context.Background(), dest)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(who.Recipient.FirstName, who.Recipient.LastName, who.Recipient.AccountStatus)
+	p, err := c.Payouts.Create(context.Background(), &payonify.PayoutCreateParams{
+		Amount: 5000, Currency: payonify.CurrencyUSD, Description: "Monthly salary", Destination: dest,
+	}, payonify.WithIdempotencyKey("payout-7731"))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(p.ID, p.Status, p.Amount.Value, p.Amount.Currency)
+	// Output:
+	// John Doe active
+	// po_123 pending 5000 usd
+}

@@ -1,0 +1,23 @@
+{
+  "id": "po_failed000000000000000001",
+  "object": "payout",
+  "amount": {"value": 2500, "currency": "usd"},
+  "livemode": "false",
+  "created": 1746702500,
+  "status": "failed",
+  "description": null,
+  "metadata": {},
+  "destination_details": {
+    "type": "mobile_money",
+    "mobile_money": {
+      "brand": "EcoCash",
+      "reference": null,
+      "recipient_number": "772111113",
+      "recipient_name": null,
+      "channel_number": "789643586",
+      "network": "Econet"
+    }
+  },
+  "failure_code": "insufficient_funds",
+  "failure_message": "The B2C wallet had too little money"
+}

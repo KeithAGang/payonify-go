@@ -1,0 +1,9 @@
+{
+  "valid": true,
+  "recipient": {
+    "first_name": "John",
+    "last_name": "Doe",
+    "account_status": "active",
+    "mobile_number": "772111111"
+  }
+}

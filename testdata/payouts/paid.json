@@ -1,0 +1,23 @@
+{
+  "id": "po_paid0000000000000000001",
+  "object": "payout",
+  "amount": {"value": 12000, "currency": "zwg"},
+  "livemode": "false",
+  "created": 1746702400,
+  "status": "paid",
+  "description": "Invoice 88",
+  "metadata": {"invoice": "88", "batch": "7"},
+  "destination_details": {
+    "type": "mobile_money",
+    "mobile_money": {
+      "brand": "EcoCash",
+      "reference": "PO250508.1200.A00001",
+      "recipient_number": "772111111",
+      "recipient_name": "John Doe",
+      "channel_number": "789643586",
+      "network": "Econet"
+    }
+  },
+  "failure_code": null,
+  "failure_message": null
+}
