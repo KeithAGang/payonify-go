@@ -414,6 +414,37 @@ Also settled for 2.1 (Opus's defaults, told to Keith):
 - **6.1** `PagingError`, the shared walker and `All` on all six services, with examples.
 - **6.2** Live suite and section exit. A walk to the last page records what the last page's `paging` holds, which answers the SPEC open question.
 
+## Section 7: `payonifytest` (detailed)
+
+**Settled with Keith on 2026-12-21.** Keith chose all four answers below; the rest are Opus's defaults.
+
+- **A scripted fake, not a simulator** (Keith).
+  - `payonifytest.NewServer(t)` starts an `httptest` server, and the test's cleanup closes it.
+  - Scripting: `srv.On(method, path)` returns a `*Route`. Each `Reply(status, body)`, `ReplyError(status, code, param, message)` or `ReplyFunc(h)` answers one request, in order.
+  - It holds no business rules, so it can't drift from Payonify.
+  - **An unscripted request** gets a 501 carrying code `payonifytest_unscripted`, and the test fails.
+  - **A reply never used** fails the test at cleanup.
+  - `srv.Requests()` returns every request it received, in order.
+- **Webhook helpers** (Keith).
+  - `SignWebhook(body, secret, at)` returns a valid `Payonify-Signature` value.
+  - `NewWebhookRequest(t, secret, body)` returns a signed `*http.Request` for an `http.Handler`.
+  - `EventBody(type, object)` builds an envelope.
+  - The tests prove all three against `webhook.Verify` and `webhook.ConstructEvent`.
+- **`srv.Client(opts...)` doesn't retry** (Keith).
+  - It is the SDK client pointed at the fake, with `WithMaxRetries(0)` and fixed fake test keys.
+  - The caller's opts come after those, so `WithMaxRetries(n)` overrides them.
+- **Every documented test number, marked** (Keith).
+  - The charge numbers, the OneMoney numbers, the payout and transfer numbers, and O'mari's OTP.
+  - Each doc comment says "seen live" (`771111111`, `771111113`, `713111111`) or "documented only".
+- **Root module, standard library only.**
+  - Any JSON goes through `internal/wire`, and `imports_test.go` already walks into `payonifytest/`.
+  - The signer is written in `payonifytest`, not imported from `webhook`. `webhook` is imported only by its tests.
+
+**Tasks:**
+
+- **7.1** The `payonifytest` package: server, numbers and webhook helpers, with examples.
+- **7.2** Section exit: docs, fuzzers, and the final gate. Opus does this one.
+
 ## Sections 2 to 7 (detailed when we reach each one)
 
 2. **Charges**: detailed in "Section 2" below.
@@ -421,7 +452,7 @@ Also settled for 2.1 (Opus's defaults, told to Keith):
 4. **Refunds and checkout sessions**: detailed in "Section 4" above (done 2026-12-21).
 5. **Payouts, transfers (with balance) and reversals**: detailed in "Section 5" above (done 2026-12-21; not yet proven live, B2C off).
 6. **`All()` iterators** (`iter.Seq2`): detailed in "Section 6" above (done 2026-12-21; proven live on charges, B2C off).
-7. **`payonifytest`**: test numbers and a fake server for SDK users' own tests.
+7. **`payonifytest`**: detailed in "Section 7" above (done 2026-12-21).
 
 ## Verification (each section)
 

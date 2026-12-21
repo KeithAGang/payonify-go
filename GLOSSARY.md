@@ -43,6 +43,10 @@ _Avoid_: Marketplace project, platform
 
 **Mode**:
 Whether a call moves real money (live) or simulated money (test). The key's prefix decides it.
+
+**Test number**:
+A phone number, or O'mari's OTP, that test **Mode** answers with a fixed outcome; for example, an EcoCash **Charge** to `771111111` succeeds in about 8 s. `payonifytest` names each one and says whether the live suite has seen it.
+_Avoid_: Magic number, sandbox number
 _Avoid_: Environment, sandbox
 
 **Customer**:
