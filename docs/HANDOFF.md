@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-20. **Section 3 (the `webhook` package) is complete and merged into `main`** (fast-forward to `d990725`, Keith's OK). The receiver and tunnel are stopped.
+Last updated: 2026-12-21. **Section 4 (refunds and checkout sessions) is built** on branch `section-4-refunds-checkout` (tasks 4.1 to 4.5 done; 4.6's live tests written but **not yet run**). `main` holds Sections 1 to 3. The receiver and tunnel are stopped.
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -84,12 +84,18 @@ This is the walk-through to give Keith at the start of a session, in this order,
 
 ## Next step
 
-1. **Make the branch for Section 4** (`section-4-refunds-checkout`) from `main`.
-2. **Section 4, refunds and checkout sessions.** Grill it with Keith first, then write briefs as usual. Section 4 also adds `ev.Refund()` and `ev.CheckoutSession()` to `webhook/event.go`, following the shape of `ev.Charge()`. SPEC and PLAN hold what it builds on:
-   - the 2 s read-after-create 404 retry on `Checkout.Sessions.Get`;
-   - a `checkout.failed` event that can be followed by a `checkout.succeeded` for the same session;
-   - the open question of one session to one charge.
-3. Then Sections 5 to 7, as listed in PLAN.
+1. **Ask Keith for the Section 4 live run.** It starts the webhook stack (`mkdir -p -m 700 webhooks && docker compose up -d --build`) and runs `scripts/live.sh`. That is real test-mode calls with his keys: 21 `TestLive*` tests, 9 of them new for refunds and checkout. Record the `NOTE:` lines in SPEC's "Live findings":
+   - the read-after-create 404 window;
+   - the server's array param style;
+   - the refund fee and how long a refund takes to settle;
+   - what a charge looks like after its session expires.
+
+   Then `docker compose down`.
+2. **The Section 4 exit:**
+   - run the fuzzers;
+   - update SPEC, GLOSSARY and HANDOFF;
+   - ask about merging into `main`.
+3. Then Section 5: payouts, transfers (with balance) and reversals.
 
 ## Open items waiting on Keith (or on Payonify)
 
@@ -191,7 +197,14 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 3.3 Events | Done (2026-12-20), `03954ca`. Brief: `docs/tasks/3.3-webhook-events.md`. `Event`, 13 `EventType` consts, `ConstructEvent` (verify, then decode; required `id` starting `evt_`, `type`, and `data.object` as an object), `Charge()` (`KindWrongType` for other types), `RawObject()` (a copy). Six synthetic fixtures. Opus changes: `[]` no longer shows the unexported `webhook.envelope` in Want. Opus added `TestEventDoesNotAliasBody` after the no-copy `UnmarshalJSON` mutation survived. 12 of 12 caught after that. 120 lines. |
 | 3.4 Exit | Done (2026-12-20), `f1a45a6`. Brief: `docs/tasks/3.4-webhook-exit.md`. `TestCaptures` (`-tags integration`) via `scripts/captures.sh`: **6 of 6 real deliveries verify and decode** (4 `charge.succeeded`, 2 `charge.failed`), and the tampered, unprefixed, wrong-secret and real-clock variants are each refused. Two planted faults (key without prefix, `t` read as seconds) make it fail on the real data. Examples: `ExampleVerify` and `ExampleConstructEvent`. Opus fixed the handler to record the event id only **after** the work succeeds; the brief's `LoadOrStore` first would have lost an event whose processing failed. The example now sends an unprocessable event twice (500, 500), and reverting to `LoadOrStore` fails it. After the advisor review, the capture test checks the tolerance with a fixed clock (±(5 min + 1 s)) instead of the real clock, so a fresh capture can't make it fail. The 413 path of the example handler is never driven (known). All four fuzzers ran 30 s clean. `check.sh`: root 99.6%, `webhook` and `internal/wire` 100%, total 98.5%. |
 | Section 3 | **Complete** and merged into `main` (fast-forward to `d990725`, 2026-12-20, Keith's OK). |
-| Sections 4 to 7 | Not started |
+| Section 4 grilling | Done (2026-12-21). Keith chose: retry a fresh 404 only for session IDs this Client created in the last 10 s; probe the window live at the exit; check checkout shipping like a charge's. The rest are in PLAN, "Section 4". |
+| 4.1 Refunds | Done, `51a48c2`. Types, params and service; the shared list date/currency helper (charge lists now report status before dates). Opus added 3 tests (the List error path, the cross-year date order, id escaping) after the coverage drop and a surviving mutation. 16 of 16 caught. |
+| 4.2 Checkout types | Done, `a860c58`. `CheckoutSession`, `LineItem` and five open-set enums pinned by the contract. Nothing in the YAML surprised the subagent. |
+| 4.3 Checkout params | Done, `ec80144`. Create and list params; `MarshalJSON` adds `expand` and the default `mode`. An explicit contract exception for `expand`. 13 of 13 caught. **The server's array index style is unverified**; the live probe answers it. |
+| 4.4 Checkout service | Done, `ef3b80d`. `c.Checkout.Sessions` with the read-after-create retry (250 ms, 500 ms, 1 s; IDs remembered for 10 s, capped at 1,000). 13 planted; retrying non-404 errors survived, so Opus added a test, and it is now caught. Root coverage is 99.8%. |
+| 4.5 Webhook accessors | Done, `07a7809`. `ev.Refund()` and `ev.CheckoutSession()` on a shared `decodeObject`. `webhook` coverage is 100%. |
+| 4.6 Live suite | **Written, not run** (`integration_test.go`, 9 new tests). Needs Keith's OK and the stack up. |
+| Sections 5 to 7 | Not started |
 
 Settled in the 0.2 grilling:
 - MIT licence.
