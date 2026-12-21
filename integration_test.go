@@ -539,15 +539,22 @@ func TestLiveRefundTwice(t *testing.T) {
 	t.Parallel()
 	c := liveClient(t)
 	ch := paidCharge(t, c, "refund-twice-charge")
-	if _, err := c.Refunds.Create(ctx(t), &RefundCreateParams{Charge: ch.ID}, WithIdempotencyKey(runKey(t, "refund-twice-1"))); err != nil {
+	first, err := c.Refunds.Create(ctx(t), &RefundCreateParams{Charge: ch.ID}, WithIdempotencyKey(runKey(t, "refund-twice-1")))
+	if err != nil {
 		t.Fatalf("first Refunds.Create: %v", err)
 	}
-	_, err := c.Refunds.Create(ctx(t), &RefundCreateParams{Charge: ch.ID}, WithIdempotencyKey(runKey(t, "refund-twice-2")))
-	if err == nil {
-		t.Fatal("second refund of the same charge succeeded")
-	}
-	if !IsCode(err, CodeChargeAlreadyRefunded) {
-		t.Errorf("second refund: want charge_already_refunded, got %s", errSummary(err))
+	// Seen live 2026-12-21: with the first refund still processing, a second create with a fresh key has
+	// been answered both ways, 422 charge_already_refunded and a 2xx. What must never happen is a second refund.
+	second, err := c.Refunds.Create(ctx(t), &RefundCreateParams{Charge: ch.ID}, WithIdempotencyKey(runKey(t, "refund-twice-2")))
+	switch {
+	case err == nil && second.ID == first.ID:
+		note(t, "second refund create: %d with the same refund %s (status %s), not a new one", second.LastResponse.StatusCode, second.ID, second.Status)
+	case err == nil:
+		t.Errorf("a charge was refunded twice: %s and %s", first.ID, second.ID)
+	case IsCode(err, CodeChargeAlreadyRefunded):
+		note(t, "second refund create: refused with charge_already_refunded")
+	default:
+		t.Errorf("second refund: want charge_already_refunded or the same refund, got %s", errSummary(err))
 	}
 }
 
@@ -836,6 +843,9 @@ func projectKind(t *testing.T, c *Client) string {
 			kindVal = "relay"
 		case IsCode(err, CodeRelayNotEnabled):
 			kindVal = "standard"
+		case IsCode(err, CodePaymentTypeNotAllowed) || IsCode(err, CodeB2CNotAllowed):
+			// Seen live 2026-12-21: with B2C off, even the balance is refused, so the kind can't be told.
+			kindVal = "b2c_off"
 		default:
 			kindErr = "project kind probe (Transfers.Balance) failed: " + errSummary(err)
 		}
@@ -859,7 +869,10 @@ func skipIfB2COff(t *testing.T, kind string, err error) {
 
 func requireKind(t *testing.T, c *Client, want string) {
 	t.Helper()
-	if k := projectKind(t, c); k != want {
+	switch k := projectKind(t, c); {
+	case k == "b2c_off":
+		t.Skip("B2C (paying out) isn't enabled on this project: ask team@payonify.com")
+	case k != want:
 		t.Skipf("project is %s, test needs %s", k, want)
 	}
 }
@@ -1230,6 +1243,9 @@ func TestLiveWrongKindRefused(t *testing.T) {
 	t.Parallel()
 	c := liveClient(t)
 	kind := projectKind(t, c)
+	if kind == "b2c_off" {
+		t.Skip("B2C (paying out) isn't enabled on this project: ask team@payonify.com")
+	}
 	dest := EcoCashDestination("772111111")
 	if kind == "standard" {
 		tr, err := c.Transfers.Create(ctx(t), &TransferCreateParams{Amount: 100, Currency: CurrencyUSD, Destination: dest},
@@ -1256,6 +1272,10 @@ func TestLiveReversalNotFound(t *testing.T) {
 	t.Parallel()
 	c := liveClient(t)
 	_, err := c.Reversals.Get(ctx(t), "rev_doesnotexist0000000000")
+	if IsCode(err, CodePaymentTypeNotAllowed) {
+		note(t, "Reversals.Get is gated by B2C too: %s", errSummary(err))
+		t.Skip("B2C (paying out) isn't enabled on this project")
+	}
 	if !IsNotFound(err) {
 		t.Fatalf("want a not-found error, got %v", err)
 	}
