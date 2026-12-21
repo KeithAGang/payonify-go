@@ -109,6 +109,9 @@ func (e *Error) Error() string {
 		if e.Param != "" {
 			s += " at " + e.Param
 		}
+		if e.Message == "" {
+			return s
+		}
 		return s + ": " + e.Message
 	case e.Body != "":
 		return s + " with a non-JSON body: " + e.Body
@@ -121,23 +124,37 @@ func newAPIError(op, method, path string, status int, h http.Header, body []byte
 	e := &Error{Op: op, Method: method, Path: path, HTTPStatus: status, RequestID: h.Get("X-Request-Id")}
 	var env struct {
 		Error struct {
-			Type    ErrorType `json:"type"`
-			Code    ErrorCode `json:"code"`
-			Message string    `json:"message"`
-			Param   *string   `json:"param"`
-			DocURL  string    `json:"doc_url"`
+			Type    ErrorType     `json:"type"`
+			Code    ErrorCode     `json:"code"`
+			Message lenientString `json:"message"`
+			Param   *string       `json:"param"`
+			DocURL  string        `json:"doc_url"`
 		} `json:"error"`
 	}
 	if decodeJSON(body, &env) != nil || env.Error.Code == "" {
 		e.Body = snippet(body)
 		return e
 	}
-	e.Type, e.Code, e.Message, e.DocURL = env.Error.Type, env.Error.Code, env.Error.Message, env.Error.DocURL
+	e.Type, e.Code, e.Message, e.DocURL = env.Error.Type, env.Error.Code, string(env.Error.Message), env.Error.DocURL
 	e.Hint = hints[e.Code]
 	if env.Error.Param != nil {
 		e.Param = *env.Error.Param
 	}
 	return e
+}
+
+// lenientString decodes a JSON string as itself and any other JSON value as "". Payonify has sent
+// "message":{} on a 422 (seen live 2026-12-21), and that must not hide the error's code.
+type lenientString string
+
+func (l *lenientString) UnmarshalJSON(data []byte) error {
+	var s string
+	if decodeJSON(data, &s) != nil {
+		*l = ""
+		return nil
+	}
+	*l = lenientString(s)
+	return nil
 }
 
 // TransportKind says why a request never got an API answer.

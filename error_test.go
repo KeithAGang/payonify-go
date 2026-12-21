@@ -275,3 +275,34 @@ func TestAsType(t *testing.T) {
 	_, ok = errors.AsType[*DecodeError](wrap(&DecodeError{}))
 	check("DecodeError", ok)
 }
+
+// Seen live on 2026-12-21: a checkout validation 422 sent "message":{} instead of a string. The code, type
+// and param must still come through, so IsCode and IsInvalidParam work.
+func TestAPIErrorNonStringMessage(t *testing.T) {
+	tests := []struct {
+		name, message, wantMsg, wantErr string
+	}{
+		{"empty object (live)", `{}`, "", "payonify: Op: 422 parameter_invalid at line_items"},
+		{"null", `null`, "", "payonify: Op: 422 parameter_invalid at line_items"},
+		{"number", `42`, "", "payonify: Op: 422 parameter_invalid at line_items"},
+		{"array", `["a","b"]`, "", "payonify: Op: 422 parameter_invalid at line_items"},
+		{"string", `"too short"`, "too short", "payonify: Op: 422 parameter_invalid at line_items: too short"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := `{"error":{"code":"parameter_invalid","message":` + tt.message +
+				`,"type":"invalid_request_error","param":"line_items","doc_url":"https://docs.payonify.com/errors#parameter_invalid"}}`
+			e := newAPIError("Op", "POST", "/v1/checkout/sessions", 422, nil, []byte(body))
+			if e.Code != CodeParameterInvalid || e.Type != ErrorTypeInvalidRequest || e.Param != "line_items" ||
+				e.DocURL != "https://docs.payonify.com/errors#parameter_invalid" || e.Message != tt.wantMsg || e.Body != "" {
+				t.Errorf("got %+v", *e)
+			}
+			if !IsInvalidParam(e) || e.Hint != hints[CodeParameterInvalid] {
+				t.Errorf("IsInvalidParam = %v, hint %q", IsInvalidParam(e), e.Hint)
+			}
+			if got := e.Error(); got != tt.wantErr {
+				t.Errorf("Error() = %q, want %q", got, tt.wantErr)
+			}
+		})
+	}
+}
