@@ -1,0 +1,3 @@
+webhook: Event.Payout: wrong type
+   = rule: event type is transfer.succeeded, not a payout.* event
+   = help: use the accessor that matches ev.Type, or RawObject for types this SDK doesn't model yet

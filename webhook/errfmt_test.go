@@ -30,6 +30,9 @@ func goldenCases() map[string]error {
 		"wrong_type":          wrongTypeCase(),
 		"wrong_type_refund":   wrongTypeRefundCase(),
 		"wrong_type_checkout": wrongTypeCheckoutCase(),
+		"wrong_type_payout":   wrongTypePayoutCase(),
+		"wrong_type_transfer": wrongTypeTransferCase(),
+		"wrong_type_reversal": wrongTypeReversalCase(),
 		"unknown_kind":        &Error{Op: "Verify", Kind: Kind(9), Rule: "x"},
 	}
 }
@@ -165,6 +168,9 @@ func TestNoLeakEverywhere(t *testing.T) {
 	add(wrongTypeCase(), "")
 	add(wrongTypeRefundCase(), "")
 	add(wrongTypeCheckoutCase(), "")
+	add(wrongTypePayoutCase(), "")
+	add(wrongTypeTransferCase(), "")
+	add(wrongTypeReversalCase(), "")
 	bad := "t=abc, v1=" + sig
 	add(Verify(testBody, bad, secret), bad)
 	bad = "t=" + testT + ", v1=" + sig + "00"
@@ -234,4 +240,16 @@ func wrongTypeRefundCase() error {
 
 func wrongTypeCheckoutCase() error {
 	return wrongTypeFrom("refund_succeeded.json", func(e *Event) error { _, err := e.CheckoutSession(); return err })
+}
+
+func wrongTypePayoutCase() error {
+	return wrongTypeFrom("transfer_succeeded.json", func(e *Event) error { _, err := e.Payout(); return err })
+}
+
+func wrongTypeTransferCase() error {
+	return wrongTypeFrom("payout_succeeded.json", func(e *Event) error { _, err := e.Transfer(); return err })
+}
+
+func wrongTypeReversalCase() error {
+	return wrongTypeFrom("charge_failed.json", func(e *Event) error { _, err := e.Reversal(); return err })
 }

@@ -1,0 +1,33 @@
+{
+  "id": "evt_test_0012",
+  "type": "transfer.succeeded",
+  "object": "event",
+  "created": 1797708520,
+  "livemode": "false",
+  "data": {
+    "object": {
+      "id": "tr_test_0012",
+      "object": "transfer",
+      "amount": {"value": 5000, "currency": "zwg"},
+      "net_amount": {"value": 4700, "currency": "zwg"},
+      "application_fee_amount": 300,
+      "description": "Driver payout",
+      "metadata": {"trip": "8842"},
+      "status": "succeeded",
+      "destination_details": {
+        "type": "mobile_money",
+        "mobile_money": {
+          "brand": "EcoCash",
+          "reference": "TR-TEST-0012",
+          "recipient_number": "771111113",
+          "recipient_name": "Test Driver",
+          "network": "Econet"
+        }
+      },
+      "livemode": "false",
+      "created": 1797708510,
+      "failure_code": null,
+      "failure_message": null
+    }
+  }
+}

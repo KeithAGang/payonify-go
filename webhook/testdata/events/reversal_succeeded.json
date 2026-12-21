@@ -1,0 +1,30 @@
+{
+  "id": "evt_test_0013",
+  "type": "reversal.succeeded",
+  "object": "event",
+  "created": 1797708530,
+  "livemode": "false",
+  "data": {
+    "object": {
+      "id": "rev_test_0013",
+      "object": "reversal",
+      "amount": {"value": 5000, "currency": "usd"},
+      "payout": "po_test_0010",
+      "status": "succeeded",
+      "reason": "Order cancelled",
+      "reversal_details": {
+        "type": "mobile_money",
+        "mobile_money": {
+          "brand": "EcoCash",
+          "original_reference": "PO-TEST-0010",
+          "reference": "RV-TEST-0013",
+          "customer_number": "771111111",
+          "customer_name": "Test Recipient",
+          "network": "Econet"
+        }
+      },
+      "livemode": "false",
+      "created": 1797708520
+    }
+  }
+}

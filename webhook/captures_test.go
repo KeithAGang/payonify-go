@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	payonify "github.com/keithgang/payonify-go"
 )
 
 // TestCaptures checks the real deliveries saved in ../webhooks against PAYONIFY_WEBHOOK_SECRET.
@@ -111,6 +113,30 @@ func checkCapture(t *testing.T, i int, body, headers []byte, secret string) (Eve
 	if strings.HasPrefix(string(ev.Type), "checkout.") {
 		if _, err := ev.CheckoutSession(); err != nil {
 			fail("CheckoutSession: %v", err)
+		}
+	}
+	if rest, isPayout := strings.CutPrefix(string(ev.Type), "payout."); isPayout {
+		p, err := ev.Payout()
+		if err != nil {
+			fail("Payout: %v", err)
+		} else if rest == "succeeded" && p.Status != payonify.PayoutStatusPaid {
+			fail("payout status is not paid for a payout.succeeded")
+		}
+	}
+	if rest, isTransfer := strings.CutPrefix(string(ev.Type), "transfer."); isTransfer {
+		tr, err := ev.Transfer()
+		if err != nil {
+			fail("Transfer: %v", err)
+		} else if string(tr.Status) != rest {
+			fail("transfer status does not match the event type")
+		}
+	}
+	if rest, isReversal := strings.CutPrefix(string(ev.Type), "reversal."); isReversal {
+		r, err := ev.Reversal()
+		if err != nil {
+			fail("Reversal: %v", err)
+		} else if string(r.Status) != rest {
+			fail("reversal status does not match the event type")
 		}
 	}
 	if rest, isCharge := strings.CutPrefix(string(ev.Type), "charge."); isCharge {

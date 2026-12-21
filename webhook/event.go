@@ -151,3 +151,31 @@ func (e *Event) decodeObject(op, prefix string, out any) error {
 
 // RawObject returns a copy of data.object, for resources this SDK doesn't model yet.
 func (e *Event) RawObject() []byte { return bytes.Clone(e.object) }
+
+// Payout decodes data.object of a payout.* event. Each call returns a new *Payout, with LastResponse nil.
+// A `payout.succeeded` event carries the payout's status `paid`; payouts never have the status `succeeded`.
+func (e *Event) Payout() (*payonify.Payout, error) {
+	var v payonify.Payout
+	if err := e.decodeObject("Payout", "payout.", &v); err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// Transfer decodes data.object of a transfer.* event. Each call returns a new *Transfer, with LastResponse nil.
+func (e *Event) Transfer() (*payonify.Transfer, error) {
+	var v payonify.Transfer
+	if err := e.decodeObject("Transfer", "transfer.", &v); err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// Reversal decodes data.object of a reversal.* event. Each call returns a new *Reversal, with LastResponse nil.
+func (e *Event) Reversal() (*payonify.Reversal, error) {
+	var v payonify.Reversal
+	if err := e.decodeObject("Reversal", "reversal.", &v); err != nil {
+		return nil, err
+	}
+	return &v, nil
+}

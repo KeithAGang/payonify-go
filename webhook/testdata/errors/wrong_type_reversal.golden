@@ -1,0 +1,3 @@
+webhook: Event.Reversal: wrong type
+   = rule: event type is charge.failed, not a reversal.* event
+   = help: use the accessor that matches ev.Type, or RawObject for types this SDK doesn't model yet

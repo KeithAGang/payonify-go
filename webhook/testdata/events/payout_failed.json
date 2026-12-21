@@ -1,0 +1,32 @@
+{
+  "id": "evt_test_0011",
+  "type": "payout.failed",
+  "object": "event",
+  "created": 1797708510,
+  "livemode": "false",
+  "data": {
+    "object": {
+      "id": "po_test_0011",
+      "object": "payout",
+      "amount": {"value": 2500, "currency": "usd"},
+      "livemode": "false",
+      "created": 1797708500,
+      "status": "failed",
+      "description": null,
+      "metadata": {},
+      "destination_details": {
+        "type": "mobile_money",
+        "mobile_money": {
+          "brand": "EcoCash",
+          "reference": null,
+          "recipient_number": "771111112",
+          "recipient_name": null,
+          "channel_number": "770000000",
+          "network": "Econet"
+        }
+      },
+      "failure_code": "insufficient_funds",
+      "failure_message": "The wallet had too little money"
+    }
+  }
+}

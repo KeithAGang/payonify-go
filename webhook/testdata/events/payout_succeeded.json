@@ -1,0 +1,32 @@
+{
+  "id": "evt_test_0010",
+  "type": "payout.succeeded",
+  "object": "event",
+  "created": 1797708500,
+  "livemode": "false",
+  "data": {
+    "object": {
+      "id": "po_test_0010",
+      "object": "payout",
+      "amount": {"value": 12000, "currency": "zwg"},
+      "livemode": "false",
+      "created": 1797708490,
+      "status": "paid",
+      "description": "Invoice 88",
+      "metadata": {"invoice": "88"},
+      "destination_details": {
+        "type": "mobile_money",
+        "mobile_money": {
+          "brand": "EcoCash",
+          "reference": "PO-TEST-0010",
+          "recipient_number": "771111111",
+          "recipient_name": "Test Recipient",
+          "channel_number": "770000000",
+          "network": "Econet"
+        }
+      },
+      "failure_code": null,
+      "failure_message": null
+    }
+  }
+}
