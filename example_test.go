@@ -181,3 +181,26 @@ func ExampleTransportError_retry() {
 	fmt.Println(ch.ID, len(keys), keys[0] == keys[1])
 	// Output: ch_123 2 true
 }
+
+// A checkout session creates a charge, so pass a key made from your order ID and reuse it on every retry.
+func ExampleCheckoutSessionService_Create() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"id":"cs_test_123","object":"checkout_session","status":"open","url":"https://checkout.payonify.com/c/cs_test_123"}`)
+	}))
+	defer srv.Close()
+	c, err := payonify.New("pk_test_example", "sk_test_example", payonify.WithBaseURL(srv.URL))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	s, err := c.Checkout.Sessions.Create(context.Background(), &payonify.CheckoutSessionCreateParams{
+		LineItems:  []payonify.LineItemParams{{Name: "T-shirt", UnitAmount: 1500, Quantity: 2}},
+		SuccessURL: "https://shop.example/thanks", CancelURL: "https://shop.example/cart", Currency: payonify.CurrencyUSD,
+	}, payonify.WithIdempotencyKey("order-1042"))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(s.Status, s.URL)
+	// Output: open https://checkout.payonify.com/c/cs_test_123
+}

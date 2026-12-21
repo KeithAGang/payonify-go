@@ -60,6 +60,8 @@ type Client struct {
 	cfg     *config
 	Charges *ChargeService
 	Refunds *RefundService
+	// Checkout holds the hosted checkout calls.
+	Checkout CheckoutService
 }
 
 // Option changes one setting of a client. It returns a *ConfigError if the value is bad.
@@ -93,6 +95,7 @@ func New(publishableKey, secretKey string, opts ...Option) (*Client, error) {
 	c := &Client{cfg: cfg}
 	c.Charges = &ChargeService{c: c}
 	c.Refunds = &RefundService{c: c}
+	c.Checkout.Sessions = &CheckoutSessionService{c: c, recent: newRecentSessions()}
 	return c, nil
 }
 

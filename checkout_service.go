@@ -1,0 +1,152 @@
+package payonify
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"sync"
+	"time"
+)
+
+// CheckoutService groups the checkout calls. Get it from Client.Checkout.
+type CheckoutService struct {
+	Sessions *CheckoutSessionService
+}
+
+// CheckoutSessionService makes the checkout session calls. It is safe for concurrent use.
+type CheckoutSessionService struct {
+	c      *Client
+	recent *recentSessions
+}
+
+// getRetryWaits are the waits before the 3 extra GETs after a 404 on a session this Client just created.
+var getRetryWaits = [...]time.Duration{250 * time.Millisecond, 500 * time.Millisecond, time.Second}
+
+// Create makes a hosted checkout session (POST /v1/checkout/sessions). Nothing is sent if params is nil or
+// has a problem.
+//
+// Each session creates a charge (ChargeReference). A second Create for the same order makes a second page
+// the customer could also pay, so pass WithIdempotencyKey made from your order ID, and reuse it on every
+// retry. If you didn't pass a key, the error's IdempotencyKey field holds the one the SDK generated.
+func (s *CheckoutSessionService) Create(ctx context.Context, params *CheckoutSessionCreateParams, opts ...RequestOption) (*CheckoutSession, error) {
+	const op = "Checkout.Sessions.Create"
+	if params == nil {
+		return nil, refuse(op, []Problem{{Param: "params", Rule: "is required"}})
+	}
+	if err := refuse(op, params.validate()); err != nil {
+		return nil, err
+	}
+	out, err := s.send(ctx, op, http.MethodPost, "/checkout/sessions", nil, params, opts)
+	if err != nil {
+		return nil, err
+	}
+	s.recent.add(out.ID)
+	return out, nil
+}
+
+// Get fetches one session (GET /v1/checkout/sessions/{id}). Payonify saves a new session in the background,
+// so a 404 for a session this Client created in the last 10 seconds is retried after 250 ms, 500 ms and 1 s;
+// every other 404 comes back at once.
+func (s *CheckoutSessionService) Get(ctx context.Context, id string, opts ...RequestOption) (*CheckoutSession, error) {
+	const op = "Checkout.Sessions.Get"
+	eid, idProblems := pathID("id", prefixCheckoutSession, id)
+	if err := refuse(op, idProblems); err != nil {
+		return nil, err
+	}
+	path := "/checkout/sessions/" + eid
+	tries := 1
+	for {
+		out, err := s.send(ctx, op, http.MethodGet, path, nil, nil, opts)
+		if err == nil || !IsNotFound(err) || tries > len(getRetryWaits) || !s.recent.has(id) {
+			return out, err
+		}
+		if serr := sleep(ctx, getRetryWaits[tries-1]); serr != nil {
+			return nil, &TransportError{Op: op, Kind: TransportCanceled, Attempts: tries, Err: serr}
+		}
+		tries++
+	}
+}
+
+// List fetches one page of sessions (GET /v1/checkout/sessions). A nil params lists with no filters.
+func (s *CheckoutSessionService) List(ctx context.Context, params *CheckoutSessionListParams, opts ...RequestOption) (*List[CheckoutSession], error) {
+	const op = "Checkout.Sessions.List"
+	if params == nil {
+		params = &CheckoutSessionListParams{}
+	}
+	if err := refuse(op, params.validate()); err != nil {
+		return nil, err
+	}
+	var out List[CheckoutSession]
+	last, err := s.c.request(ctx, op, http.MethodGet, "/checkout/sessions", params.values(), nil, &out, opts)
+	if err != nil {
+		return nil, err
+	}
+	out.LastResponse = last
+	return &out, nil
+}
+
+// Expire ends an open session (POST /v1/checkout/sessions/{id}/expire). It sends no body. Expiring an
+// expired session is a 422 checkout_session_already_expired. A 404 is not retried: a replay with the same
+// Idempotency-Key would return the saved 404 anyway.
+func (s *CheckoutSessionService) Expire(ctx context.Context, id string, opts ...RequestOption) (*CheckoutSession, error) {
+	const op = "Checkout.Sessions.Expire"
+	eid, idProblems := pathID("id", prefixCheckoutSession, id)
+	if err := refuse(op, idProblems); err != nil {
+		return nil, err
+	}
+	return s.send(ctx, op, http.MethodPost, "/checkout/sessions/"+eid+"/expire", nil, nil, opts)
+}
+
+// send makes one session call and decodes the answer. Errors come back as request gave them.
+func (s *CheckoutSessionService) send(ctx context.Context, op, method, path string, query url.Values, params any, opts []RequestOption) (*CheckoutSession, error) {
+	var out CheckoutSession
+	last, err := s.c.request(ctx, op, method, path, query, params, &out, opts)
+	if err != nil {
+		return nil, err
+	}
+	out.LastResponse = last
+	return &out, nil
+}
+
+// recentSessions remembers the IDs of sessions this Client created lately. Pruning happens on add only, so
+// there is no goroutine and no timer, and it never holds more than limit entries.
+type recentSessions struct {
+	mu    sync.Mutex
+	m     map[string]time.Time
+	ttl   time.Duration
+	limit int
+}
+
+func newRecentSessions() *recentSessions {
+	return &recentSessions{m: map[string]time.Time{}, ttl: 10 * time.Second, limit: 1000}
+}
+
+func (r *recentSessions) add(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	for k, t := range r.m {
+		if now.Sub(t) > r.ttl {
+			delete(r.m, k)
+		}
+	}
+	if len(r.m) >= r.limit {
+		var oldest string
+		var oldestAt time.Time
+		for k, t := range r.m {
+			if oldest == "" || t.Before(oldestAt) {
+				oldest, oldestAt = k, t
+			}
+		}
+		delete(r.m, oldest)
+	}
+	r.m[id] = now
+}
+
+// has reports whether id was added at most ttl ago.
+func (r *recentSessions) has(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.m[id]
+	return ok && time.Since(t) <= r.ttl
+}
