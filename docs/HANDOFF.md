@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-21. **Section 4 (refunds and checkout sessions) is complete and merged into `main`** (fast-forward to `48c267a`, Keith's OK). The receiver and tunnel are stopped.
+Last updated: 2026-12-21. **Section 5 (payouts, transfers and reversals) is built** on branch `section-5-payouts-transfers` (5.0 to 5.4 done; 5.5's live tests written, **not yet run**). `main` holds Sections 1 to 4. The receiver and tunnel are stopped.
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -91,17 +91,20 @@ This is the walk-through to give Keith at the start of a session, in this order,
 
 ## Next step
 
-1. **Make the branch for Section 5** (`section-5-payouts-transfers`) from `main`.
-2. **Section 5: payouts, transfers (with balance) and reversals.** Grill it with Keith first. PLAN and SPEC hold what it builds on:
-   - the reversal exactly-one-of check;
-   - the `Transfers.Get("balance")` path guard, which `pathID` already refuses;
-   - `Transfer.metadata` as a bare `type: object` (the 0.5 snag; probably a free-form map);
-   - 201 on creates;
-   - `not_found` (rather than `resource_missing`) on transfers and reversals;
-   - `ev.Payout()`, `ev.Transfer()` and `ev.Reversal()` on `decodeObject`.
+1. **Ask Keith for the Section 5 live run.** Start the stack, run `scripts/live.sh`, then `docker compose down`. It probes whether the project is standard or Relay and tests that side. Record the `NOTE:` lines in SPEC:
+   - the project kind;
+   - the B2C gate;
+   - the payout and transfer settle times;
+   - the codes for the failure numbers;
+   - the reversed-twice code;
+   - the reversal amount.
 
-   Note that Keith's project is standard or Relay, never both, so the live tests can only cover one of payouts and transfers.
-3. Then Sections 6 and 7, as listed in PLAN.
+   Then run `scripts/captures.sh` for any payout, transfer or reversal webhooks.
+2. **The Section 5 exit:**
+   - run the fuzzers;
+   - update SPEC, GLOSSARY and HANDOFF;
+   - ask about merging into `main`.
+3. Then Section 6 (the `All()` iterators) and Section 7 (`payonifytest`).
 
 ## Open items waiting on Keith (or on Payonify)
 
@@ -111,6 +114,7 @@ This is the walk-through to give Keith at the start of a session, in this order,
   - the read-after-create retry, since the window was 0 ms.
 
   Also, when `Get` gives up after 4 GETs, the returned 404 says `Attempts: 1`, so its `%+v` understates what happened.
+- **Refund metadata limit:** `RefundCreateRequest.metadata` has no `maxProperties` in the YAML, but `RefundCreateParams` applies the 5-key rule (found 2026-12-21, while checking payouts). It is stricter than the spec; decide later whether to drop it.
 - **Changed outside Section 4:** a coded `*Error` with an empty message no longer ends its one-line `Error()` with `: ` (`0be944a`).
 - **`"message":{}` on a 422:** ask team@payonify.com why (SPEC open questions). The SDK tolerates it.
 - **Known gaps from Section 3**, small and not blocking:
@@ -222,7 +226,14 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 4.6 Live suite | **Run live 2026-12-21** with Keith's OK: 21 pass; InnBucks and O'mari skipped. Findings are in SPEC, "Live findings, Section 4": the refund fee (100 gives 102), refunds settling in about 2.3 s, **no** read-after-create 404 in 3 probes (the retry stays as a safety net), array params reported unindexed (`line_items`), and `failure_code` now set on `Get`. **Bug found and fixed (`0be944a`):** a 422 with `"message":{}` lost its code, so `IsCode` and `IsInvalidParam` failed; `message` now decodes leniently, and 4 mutations were caught. 15 of 15 real captures verify, including 2 real `refund.succeeded` events, which decode strictly. |
 | Section 4 exit | Done (2026-12-21). `check.sh` passes: root 99.8%, `webhook` and `internal/wire` 100%, 98.8% in total. All four fuzzers ran 30 s clean. SPEC and GLOSSARY are updated (a checkout session creates its charge up front). |
 | Section 4 | **Complete** and merged into `main` (fast-forward to `48c267a`, 2026-12-21, Keith's OK). |
-| Sections 5 to 7 | Not started |
+| Section 5 grilling | Done (2026-12-21). Keith chose: warn on money going out, like charges (no key required); the live run probes the project kind. The rest are in PLAN, "Section 5". |
+| 5.0 Contract harness | Done, `b28aa11`. A bare object is free-form and must be a Go map (this resolves the 0.5 `Transfer.metadata` snag); `PathSchema` and `checkInlineSchema` reach schemas defined inline under paths. |
+| 5.1 Payouts | Done, `cd10672`. `Destination` and `EcoCashDestination`, `Payout`, `RecipientCheck`, and the service. 12 of 12 caught. **Brief correction:** payout metadata does have `maxProperties: 5`. |
+| 5.2 Transfers and balance | Done, `095d4d5`. Top-level `mobile_money` on validate, `Balance`, and `Get("balance")` refused. 9 of 9 caught. |
+| 5.3 Reversals | Done, `979301d`. Exactly one of payout and transfer, each prefix checked; `already_reversed` is named. 8 of 8 caught. |
+| 5.4 Webhook accessors | Done, `445fc0a`. `ev.Payout()`, `ev.Transfer()` and `ev.Reversal()`; the capture test checks their statuses. 4 of 4 caught. |
+| 5.5 Live suite | **Written, not run** (`ca811fb`). Needs Keith's OK and the stack up. |
+| Sections 6 and 7 | Not started |
 
 Settled in the 0.2 grilling:
 - MIT licence.
