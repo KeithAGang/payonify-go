@@ -322,6 +322,63 @@ Also settled for 2.1 (Opus's defaults, told to Keith):
   - fuzzing;
   - updates to SPEC, GLOSSARY and HANDOFF.
 
+## Section 5: payouts, transfers and reversals (detailed)
+
+**Settled with Keith on 2026-12-21.** Keith chose the first two; the rest are Opus's defaults, told to Keith.
+
+- **Money going out is guarded like charges** (Keith).
+  - The SDK generates one Idempotency-Key per call and puts it on every error (2.3b).
+  - The `Payouts.Create` and `Transfers.Create` docs, plus an example, show a key made from the merchant's own payout ID. A second create with a fresh key **pays again**, and the doc says so plainly.
+  - No key is required.
+- **The live run probes the project type** (Keith).
+  - `Transfers.Balance`: 200 means Relay; `relay_not_enabled` means standard.
+  - It tests the side that applies and records it. B2C-gate codes (`payment_type_not_allowed`, `b2c_not_allowed`) are noted and skipped.
+- **Destinations.**
+  - `Destination{MobileMoney *DestinationMobileMoney{EcoCash *MobileMoneyAccount}}`, separate from the charge's `PaymentMethod`, which carries other providers.
+  - `EcoCashDestination(n)` normalises the number through `LocalNumber`.
+  - Create and validate check `7` plus 8 digits at `destination.mobile_money.ecocash.mobile_number`.
+- **`ValidateRecipient(ctx, *Destination)`** works on both services and returns `*Recipient{Valid, FirstName, LastName, AccountStatus, MobileNumber}`. Transfers send `mobile_money` at the top level, with no `destination` wrapper. `Create` never validates implicitly.
+- **Statuses**, each an open set and a closed list filter:
+  - `PayoutStatus`: pending, paid, failed. A `payout.succeeded` event carries `paid`.
+  - `TransferStatus`: pending, succeeded, failed.
+  - `ReversalStatus`: processing, succeeded, failed.
+- **The types follow the YAML exactly.**
+  - The detail types are separate: payout `mobile_money` has `channel_number`; the transfer details are nullable with a plain-string `type`; reversal details have their own fields.
+  - All three use `failure_message`, **not** `failure_reason`.
+  - A transfer's `application_fee_amount` is `int64` and its `net_amount` is an `Amount`.
+  - The schema is named `TransferReversal`; the Go type is `Reversal`.
+  - The balance types are `RelayBalance` and `RelayBalancePool`, with `int64` pools.
+- **Validation states only what the YAML says.**
+  - **Payout:** amount ≥ 1; currency and destination required; `description` at most 150 characters; metadata free-form, with no key limit in the YAML.
+  - **Transfer:** amount ≥ 1; currency and destination required; `application_fee_amount` ≥ 0. There is no `metadata` in the request.
+  - **Reversal:** exactly one of `payout` (`po_`) and `transfer` (`tr_`), with each prefix checked through `pathID`. Both or neither gives one problem.
+- **Paths.**
+  - `Transfers.Balance` sends a GET to `/transfers/balance`.
+  - `pathID` refuses `Transfers.Get("balance")`, which a test proves.
+  - Creates answer 201, and any 2xx decodes.
+  - `not_found` (transfers, reversals) and `resource_missing` both satisfy `IsNotFound`.
+- **`LogValue`** never logs recipient or customer names and numbers, `description`, `reason` or `metadata`. `Recipient` logs only `valid` and `account_status`.
+- **Contract harness** (task 5.0):
+  - A bare object, with neither `properties` nor `additionalProperties`, is free-form under JSON Schema, so it must be a Go map. It occurs once: `Transfer.metadata` at YAML line 2243, the 0.5 snag.
+  - A helper checks inline path schemas, for transfer validate's request and response.
+- **Every brief carries Section 4's misses up front:**
+  - an escaped-ID test on every `Get`;
+  - the `List` error path;
+  - a 201 create decodes;
+  - `IsNotFound` on `not_found`;
+  - nothing sent when validation finds a problem.
+
+**Tasks:**
+
+- **5.0** Contract harness: free-form bare objects, inline path schemas. Runs in parallel with 5.1.
+- **5.1** Payouts: `Destination` and its helper, `Payout`, `Recipient`, the params, `ValidateRecipient`, the service and the contract tests.
+- **5.2** Transfers and balance.
+- **5.3** Reversals.
+- **5.4** `ev.Payout()`, `ev.Transfer()` and `ev.Reversal()`, and decoding them in the capture test. Runs in parallel with 5.3.
+- **5.5** Live suite and section exit.
+
+5.1, 5.2 and 5.3 run one after another, because they share `client.go`, the golden map and `example_test.go`.
+
 ## Sections 2 to 7 (detailed when we reach each one)
 
 2. **Charges**: detailed in "Section 2" below.

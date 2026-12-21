@@ -20,9 +20,18 @@ var (
 	specErr  error
 )
 
+// loadSharedSpec loads the spec once. checkInlineSchema uses it to follow $ref inside inline schemas.
+func loadSharedSpec() *Spec {
+	specOnce.Do(func() { specVal, specErr = LoadSpec("../api/openapi.yaml") })
+	if specErr != nil {
+		return &Spec{}
+	}
+	return specVal
+}
+
 func loadShared(t *testing.T) *Spec {
 	t.Helper()
-	specOnce.Do(func() { specVal, specErr = LoadSpec("../api/openapi.yaml") })
+	loadSharedSpec()
 	if specErr != nil {
 		t.Fatalf("LoadSpec: %v", specErr)
 	}
@@ -448,5 +457,199 @@ func TestEnumRead(t *testing.T) {
 	pm := sp.Schemas["Charge"].Properties["payment_method"].Enum
 	if len(pm) != 3 || pm[2] != nil {
 		t.Errorf("payment_method enum = %#v, want mobile_money, card, nil", pm)
+	}
+}
+
+// Free-form objects.
+
+func bareSpec(extra func(*Schema)) *Spec {
+	meta := &Schema{Type: []any{"object", "null"}}
+	if extra != nil {
+		extra(meta)
+	}
+	return &Spec{Schemas: map[string]*Schema{
+		"Thing": {Type: "object", Properties: map[string]*Schema{"meta": meta}},
+	}}
+}
+
+func TestFreeFormObject(t *testing.T) {
+	sp := bareSpec(nil)
+	type thing[M any] struct {
+		Meta M `json:"meta"`
+	}
+	const msg = "Thing.meta: spec has a free-form object, Go field Meta is "
+	tests := []struct {
+		name string
+		v    any
+		want []string
+	}{
+		{"map[string]string", thing[map[string]string]{}, nil},
+		{"map[string]any", thing[map[string]any]{}, nil},
+		{"pointer to map", thing[*map[string]any]{}, nil},
+		{"struct", thing[struct{ A string }]{}, []string{msg + "struct { A string }"}},
+		{"string", thing[string]{}, []string{msg + "string"}},
+		{"int-keyed map", thing[map[int]string]{}, []string{msg + "map[int]string"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := diffSchema(sp, "Thing", tt.v); !slices.Equal(got, tt.want) {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFreeFormNotWalkedFurther(t *testing.T) {
+	type thing struct {
+		Meta map[string]struct{ F float64 } `json:"meta"`
+	}
+	got := diffSchema(bareSpec(nil), "Thing", thing{})
+	// Only the float rule fires; the values are not compared with any schema.
+	want := []string{"Thing.meta: Go field F is float64; floats are not allowed (money is int64 minor units)"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestPropertiesAndAdditionalStillUnsupported(t *testing.T) {
+	sp := bareSpec(func(s *Schema) {
+		s.Properties = map[string]*Schema{"a": {Type: "string"}}
+		s.AdditionalProperties = true
+	})
+	type thing struct {
+		Meta map[string]string `json:"meta"`
+	}
+	got := diffSchema(sp, "Thing", thing{})
+	want := []string{"Thing.meta: unsupported schema shape: object needs exactly one of properties and additionalProperties"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// transferFixture copies Transfer's fields. Task 5.2 writes the real type.
+type transferFixture struct {
+	ID                   string         `json:"id"`
+	Object               string         `json:"object"`
+	Amount               amount         `json:"amount"`
+	NetAmount            amount         `json:"net_amount"`
+	ApplicationFeeAmount int64          `json:"application_fee_amount"`
+	Description          *string        `json:"description"`
+	Metadata             map[string]any `json:"metadata"`
+	Status               string         `json:"status"`
+	DestinationDetails   *struct {
+		Type        string `json:"type"`
+		MobileMoney struct {
+			Brand           string  `json:"brand"`
+			Reference       *string `json:"reference"`
+			RecipientNumber string  `json:"recipient_number"`
+			RecipientName   *string `json:"recipient_name"`
+			Network         string  `json:"network"`
+		} `json:"mobile_money"`
+	} `json:"destination_details"`
+	Livemode       string  `json:"livemode"`
+	Created        int64   `json:"created"`
+	FailureCode    *string `json:"failure_code"`
+	FailureMessage *string `json:"failure_message"`
+}
+
+func TestTransferBareMetadata(t *testing.T) {
+	sp := loadShared(t)
+	for _, m := range diffSchema(sp, "Transfer", transferFixture{}) {
+		t.Errorf("Transfer fixture: %s", m)
+	}
+}
+
+// Inline path schemas.
+
+func TestPathSchema(t *testing.T) {
+	sp := loadShared(t)
+	req := sp.PathSchema("/v1/transfers/validate", "post", "request")
+	if req == nil || req.Properties["mobile_money"] == nil {
+		t.Errorf("request schema = %+v, want a mobile_money property", req)
+	}
+	res := sp.PathSchema("/v1/transfers/validate", "post", "200")
+	if res == nil || res.Properties["valid"] == nil || res.Properties["recipient"] == nil {
+		t.Errorf("200 schema = %+v, want valid and recipient", res)
+	}
+	for _, c := range [][3]string{
+		{"/v1/nope", "post", "request"},
+		{"/v1/transfers/validate", "get", "request"},
+		{"/v1/transfers/validate", "post", "404"},
+		{"/v1/transfers/validate", "post", "bogus"},
+	} {
+		if got := sp.PathSchema(c[0], c[1], c[2]); got != nil {
+			t.Errorf("PathSchema(%q) = %+v, want nil", c, got)
+		}
+	}
+	if (&Spec{}).PathSchema("/v1/transfers/validate", "post", "request") != nil {
+		t.Error("empty Spec returned a schema")
+	}
+}
+
+type validateRecipient struct {
+	FirstName     string `json:"first_name"`
+	LastName      string `json:"last_name"`
+	AccountStatus string `json:"account_status"`
+	MobileNumber  string `json:"mobile_number"`
+}
+
+type validateResponse struct {
+	Valid     bool              `json:"valid"`
+	Recipient validateRecipient `json:"recipient"`
+}
+
+type validateRequest struct {
+	MobileMoney struct {
+		Ecocash struct {
+			MobileNumber string `json:"mobile_number"`
+		} `json:"ecocash"`
+	} `json:"mobile_money"`
+}
+
+func TestCheckInlineSchema(t *testing.T) {
+	sp := loadShared(t)
+	var good fakeReporter
+	checkInlineSchema(&good, "ValidateResponse", sp.PathSchema("/v1/transfers/validate", "post", "200"), validateResponse{})
+	checkInlineSchema(&good, "ValidateRequest", sp.PathSchema("/v1/transfers/validate", "post", "request"), validateRequest{})
+	if len(good.errs) != 0 {
+		t.Errorf("correct fixtures produced %q", good.errs)
+	}
+	if good.helper == 0 {
+		t.Error("Helper not called")
+	}
+
+	type badRecipient struct {
+		FirstName string `json:"firstName"`
+	}
+	type badResponse struct {
+		Valid     bool         `json:"valid"`
+		Recipient badRecipient `json:"recipient"`
+	}
+	var bad fakeReporter
+	checkInlineSchema(&bad, "ValidateResponse", sp.PathSchema("/v1/transfers/validate", "post", "200"), badResponse{})
+	want := []string{
+		"ValidateResponse.recipient.account_status: in spec, no Go field",
+		"ValidateResponse.recipient.firstName: Go field FirstName is not in spec",
+		"ValidateResponse.recipient.first_name: in spec, no Go field",
+		"ValidateResponse.recipient.last_name: in spec, no Go field",
+		"ValidateResponse.recipient.mobile_number: in spec, no Go field",
+	}
+	if !slices.Equal(bad.errs, want) {
+		t.Errorf("got %q\nwant %q", bad.errs, want)
+	}
+
+	var nilS fakeReporter
+	checkInlineSchema(&nilS, "Missing", nil, validateResponse{})
+	if !slices.Equal(nilS.errs, []string{`no schema "Missing" in spec`}) {
+		t.Errorf("nil schema reported %q", nilS.errs)
+	}
+}
+
+// checkInlineSchema reports every disagreement between v and the schema s, which the caller took from the spec
+// (for example with PathSchema). name roots the paths in messages. Later sections call it from their own tests.
+func checkInlineSchema(t reporter, name string, s *Schema, v any) {
+	t.Helper()
+	for _, p := range diffRoot(loadSharedSpec(), name, s, v) {
+		t.Errorf("%s", p)
 	}
 }

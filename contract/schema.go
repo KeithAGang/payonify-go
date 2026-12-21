@@ -14,9 +14,24 @@ import (
 
 const refPrefix = "#/components/schemas/"
 
-// Spec holds components.schemas from the OpenAPI file.
+// Spec holds components.schemas from the OpenAPI file, and the JSON bodies of its operations.
 type Spec struct {
 	Schemas map[string]*Schema
+	paths   map[string]map[string]*operation
+}
+
+// operation keeps the two JSON schemas PathSchema serves.
+type operation struct {
+	RequestBody struct {
+		Content map[string]struct {
+			Schema *Schema `yaml:"schema"`
+		} `yaml:"content"`
+	} `yaml:"requestBody"`
+	Responses map[string]struct {
+		Content map[string]struct {
+			Schema *Schema `yaml:"schema"`
+		} `yaml:"content"`
+	} `yaml:"responses"`
 }
 
 // Schema is the part of a JSON schema the checker reads.
@@ -40,11 +55,12 @@ func LoadSpec(path string) (*Spec, error) {
 		Components struct {
 			Schemas map[string]*Schema `yaml:"schemas"`
 		} `yaml:"components"`
+		Paths map[string]map[string]*operation `yaml:"paths"`
 	}
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	return &Spec{Schemas: doc.Components.Schemas}, nil
+	return &Spec{Schemas: doc.Components.Schemas, paths: doc.Paths}, nil
 }
 
 // is reports whether the schema's type is, or lists, want.
@@ -60,7 +76,11 @@ func (s *Schema) is(want string) bool {
 
 // diffSchema lists every disagreement between v and the named schema, sorted and unique.
 func diffSchema(sp *Spec, name string, v any) []string {
-	root := sp.Schemas[name]
+	return diffRoot(sp, name, sp.Schemas[name], v)
+}
+
+// diffRoot is diffSchema for a schema the caller already holds. name roots the paths in messages.
+func diffRoot(sp *Spec, name string, root *Schema, v any) []string {
 	if root == nil {
 		return []string{fmt.Sprintf("no schema %q in spec", name)}
 	}
@@ -128,6 +148,10 @@ func (d *differ) walk(path string, s *Schema, t reflect.Type, goName string, goT
 	case s.is("object") || s.Properties != nil:
 		hasProps, hasAdd := s.Properties != nil, s.AdditionalProperties != nil
 		switch {
+		case !hasProps && !hasAdd: // a bare object is a free-form map, not walked further
+			if t.Kind() != reflect.Map || t.Key().Kind() != reflect.String {
+				d.add("%s: spec has a free-form object, Go field %s is %v", path, goName, goType)
+			}
 		case hasProps == hasAdd:
 			d.add("%s: unsupported schema shape: object needs exactly one of properties and additionalProperties", path)
 		case hasProps && t.Kind() != reflect.Struct:
@@ -238,4 +262,20 @@ func fieldsOf(t reflect.Type) []reflect.StructField {
 		}
 	}
 	return out
+}
+
+// PathSchema returns the inline application/json schema of an operation: the request body's when which is
+// "request", the 200 response's when which is "200". It returns nil when the path, method or schema is absent.
+func (sp *Spec) PathSchema(path, method, which string) *Schema {
+	op := sp.paths[path][method]
+	if op == nil {
+		return nil
+	}
+	switch which {
+	case "request":
+		return op.RequestBody.Content["application/json"].Schema
+	case "200":
+		return op.Responses["200"].Content["application/json"].Schema
+	}
+	return nil
 }
