@@ -59,6 +59,7 @@ func (c config) Format(s fmt.State, _ rune) { Client{cfg: &c}.Format(s, 'v') }
 type Client struct {
 	cfg     *config
 	Charges *ChargeService
+	Refunds *RefundService
 }
 
 // Option changes one setting of a client. It returns a *ConfigError if the value is bad.
@@ -91,6 +92,7 @@ func New(publishableKey, secretKey string, opts ...Option) (*Client, error) {
 	}
 	c := &Client{cfg: cfg}
 	c.Charges = &ChargeService{c: c}
+	c.Refunds = &RefundService{c: c}
 	return c, nil
 }
 

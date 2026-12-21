@@ -1,0 +1,30 @@
+{
+  "id": "re_card0000000000000000001",
+  "object": "refund",
+  "amount": {"value": 10000, "currency": "zwg"},
+  "created": 1746781800,
+  "charge": "ch_card0000000000000000001",
+  "reason": "duplicate order",
+  "status": "succeeded",
+  "metadata": {},
+  "failure_code": null,
+  "failure_reason": null,
+  "refund_details": {
+    "type": "card",
+    "mobile_money": null,
+    "card": {
+      "brand": "VISA",
+      "last4": "0000",
+      "exp_month": "12",
+      "exp_year": "2025",
+      "holder": "John Doe",
+      "country": "zw",
+      "network": "zimswitch",
+      "funding": "debit",
+      "issuer": "XYZ Bank",
+      "original_reference": "8ac7a4a18f0a6ccf018f0b5178880fc1",
+      "refund_reference": "8ac7a4a18f0a6ccf018f0b5290120fd2",
+      "three_d_secure": "authenticated"
+    }
+  }
+}

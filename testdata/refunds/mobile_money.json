@@ -1,0 +1,28 @@
+{
+  "id": "re_j4tjfin5hn6qyctsb5rqsco6",
+  "object": "refund",
+  "amount": {"value": 9021, "currency": "usd"},
+  "created": 1746781753,
+  "charge": "ch_jy4nesczed5icttce7csk76e",
+  "reason": "not good",
+  "status": "processing",
+  "metadata": {"order_id": "5"},
+  "failure_code": null,
+  "failure_reason": null,
+  "refund_details": {
+    "type": "mobile_money",
+    "mobile_money": {
+      "type": "refund",
+      "refund_reference": "TC2025.2345.B23452",
+      "original_reference": "MP250506.1546.F11307",
+      "brand": "EcoCash",
+      "customer_number": "772111111",
+      "merchant_code": "019919",
+      "merchant_number": "783361344",
+      "merchant_name": "Test Merchant",
+      "head_name": "Company Head Merchant",
+      "network": "Econet"
+    },
+    "card": null
+  }
+}

@@ -102,8 +102,6 @@ var statusFilters = []ChargeStatus{
 // which reads as "no charges". So these sets are closed.
 func (p ChargeListParams) validate() []Problem {
 	out := p.ListParams.validate()
-	out = append(out, p.StartDate.validate("start_date")...)
-	out = append(out, p.EndDate.validate("end_date")...)
 	if p.Status != "" && !slices.Contains(statusFilters, p.Status) {
 		pr := Problem{Param: "status", Got: strconv.Quote(string(p.Status)),
 			Rule: "is not a filter value: use requires_payment_method, requires_confirmation, requires_authorization, pending, succeeded, failed or cancelled"}
@@ -112,12 +110,19 @@ func (p ChargeListParams) validate() []Problem {
 		}
 		out = append(out, pr)
 	}
-	if p.Currency != "" && p.Currency != CurrencyUSD && p.Currency != CurrencyZWG {
-		out = append(out, Problem{Param: "currency", Rule: "is not a filter value: use usd or zwg", Got: strconv.Quote(string(p.Currency))})
+	return append(out, dateCurrencyProblems(p.Currency, p.StartDate, p.EndDate)...)
+}
+
+// dateCurrencyProblems checks the filters every list endpoint shares: the dates, the currency, and
+// that the end is not before the start. A date that is not real skips the order check.
+func dateCurrencyProblems(currency Currency, start, end Date) []Problem {
+	out := start.validate("start_date")
+	out = append(out, end.validate("end_date")...)
+	if currency != "" && currency != CurrencyUSD && currency != CurrencyZWG {
+		out = append(out, Problem{Param: "currency", Rule: "is not a filter value: use usd or zwg", Got: strconv.Quote(string(currency))})
 	}
-	s, e := p.StartDate, p.EndDate
-	if !s.IsZero() && !e.IsZero() && s.validate("") == nil && e.validate("") == nil && dayBefore(e, s) {
-		out = append(out, Problem{Param: "end_date", Rule: "must be on or after start_date", Got: e.String() + " before " + s.String()})
+	if !start.IsZero() && !end.IsZero() && start.validate("") == nil && end.validate("") == nil && dayBefore(end, start) {
+		out = append(out, Problem{Param: "end_date", Rule: "must be on or after start_date", Got: end.String() + " before " + start.String()})
 	}
 	return out
 }
@@ -138,16 +143,21 @@ func (p ChargeListParams) values() url.Values {
 	if p.Status != "" {
 		v.Set("status", string(p.Status))
 	}
-	if p.Currency != "" {
-		v.Set("currency", string(p.Currency))
-	}
-	if !p.StartDate.IsZero() {
-		v.Set("start_date", p.StartDate.String())
-	}
-	if !p.EndDate.IsZero() {
-		v.Set("end_date", p.EndDate.String())
-	}
+	setDateCurrency(v, p.Currency, p.StartDate, p.EndDate)
 	return v
+}
+
+// setDateCurrency adds the filters every list endpoint shares, for the set fields only.
+func setDateCurrency(v url.Values, currency Currency, start, end Date) {
+	if currency != "" {
+		v.Set("currency", string(currency))
+	}
+	if !start.IsZero() {
+		v.Set("start_date", start.String())
+	}
+	if !end.IsZero() {
+		v.Set("end_date", end.String())
+	}
 }
 
 // commonProblems are the rules Create and Confirm share, in field order.

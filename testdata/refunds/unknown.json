@@ -1,0 +1,14 @@
+{
+  "id": "re_unknown000000000000000001",
+  "object": "refund",
+  "amount": {"value": 4200, "currency": "usd"},
+  "created": 1746782100,
+  "charge": "ch_unknown000000000000000001",
+  "reason": "x",
+  "status": "on_hold",
+  "metadata": {"k": "v"},
+  "failure_code": null,
+  "failure_reason": null,
+  "refund_details": {"type": "bank", "mobile_money": null, "card": null},
+  "brand_new_field": {"a": 1}
+}

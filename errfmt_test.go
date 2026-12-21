@@ -49,6 +49,9 @@ func goldenCases() map[string]error {
 		"validation_charge_confirm_omari": &ValidationError{Op: "Charges.Confirm", Problems: ChargeConfirmParams{
 			PaymentMethod: &PaymentMethod{MobileMoney: &MobileMoney{Omari: &OmariAccount{OTPReference: "OTP123456"}}},
 		}.validate()},
+		"validation_refund_create": &ValidationError{Op: "Refunds.Create", Problems: RefundCreateParams{
+			Metadata: Metadata{"a": "1", "b": "2", "c": "3", "d": "4", "e": "5", "f": "6"},
+		}.validate()},
 		"validation_no_op": &ValidationError{Problems: []Problem{
 			{Param: "amount", Rule: "must be greater than 0", Got: "0"},
 		}},

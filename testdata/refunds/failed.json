@@ -1,0 +1,28 @@
+{
+  "id": "re_failed000000000000000001",
+  "object": "refund",
+  "amount": {"value": 2500, "currency": "usd"},
+  "created": 1746782000,
+  "charge": "ch_failed000000000000000001",
+  "reason": "customer asked",
+  "status": "failed",
+  "metadata": null,
+  "failure_code": "insufficient_funds",
+  "failure_reason": "The merchant account had too little money",
+  "refund_details": {
+    "type": "mobile_money",
+    "mobile_money": {
+      "type": "refund",
+      "refund_reference": null,
+      "original_reference": "MP250506.1546.F11307",
+      "brand": "OneMoney",
+      "customer_number": null,
+      "merchant_code": "019919",
+      "merchant_number": "783361344",
+      "merchant_name": "Test Merchant",
+      "head_name": "Company Head Merchant",
+      "network": "Netone"
+    },
+    "card": null
+  }
+}

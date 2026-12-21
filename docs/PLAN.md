@@ -268,6 +268,60 @@ Also settled for 2.1 (Opus's defaults, told to Keith):
   - fuzzing for 30 s;
   - updates to SPEC, GLOSSARY and HANDOFF.
 
+## Section 4: refunds and checkout sessions (detailed)
+
+**Settled with Keith on 2026-12-21.** Keith chose the first three; the rest are Opus's defaults, told to Keith.
+
+- **The 404 straight after create** (Keith). `Checkout.Sessions.Get` retries a 404 only for a session ID this `Client` created in the last 10 s.
+  - The remembered IDs live in a mutex-guarded map, pruned on every insert and capped at 1,000 entries.
+  - The retry runs for at most about 2 s in total (waits of 250 ms, 500 ms, then 1 s), stops on the caller's `ctx`, and returns the last 404 if the session never appears.
+  - Any other 404 returns at once.
+  - The retry is a loop on `IsNotFound` around `request`. 404 is **not** added to `retryableStatus`, the Section 1 money-safety code. The tests use `testing/synctest` with a fake `Doer`.
+  - `Expire` gets no such retry: a replay with the same key would only return the saved 404.
+- **Live probe at section exit** (Keith). The Section 4 live suite records whether the 404 window shows up and how long it lasts. It runs with Keith's OK and the stack up.
+- **Checkout `shipping` gets the same checks as a charge's** (Keith). It reuses `Shipping` and its `validate`, because Payonify stores the object as sent and checks nothing.
+- **Names.**
+  - `c.Refunds.Create/Get/List` and `c.Checkout.Sessions.Create/Get/List/Expire`, where `c.Checkout` is a small struct holding `Sessions`.
+  - The types are `Refund`, `RefundDetails`, `RefundMobileMoneyDetails` and `RefundCardDetails`. They are separate from the charge's, because the refund card has `last4` (the charge's has `last`) and both refund details carry `original_reference` and `refund_reference`. The rest are `CheckoutSession` and `LineItem`.
+  - The enums are `RefundStatus`, `CheckoutSessionStatus`, `CheckoutPaymentStatus`, `CheckoutPaymentMethod` (`ecocash` … `zimswitch`, distinct from the charge's `PaymentMethodType`) and `SubmitType`. Each is an open set, and a contract test pins its consts. `submit_type`'s literal `null` is skipped.
+- **Amounts.**
+  - A refund's `amount` is `Amount`. Its value can be **higher** than the charge's, because the customer's fee is included, so no test asserts that the two are equal.
+  - A checkout session's `amount_total` and `amount_subtotal` are plain `int64`.
+- **Validation** follows Section 2:
+  - **Checked:** presence; counts; lengths in characters; numeric ranges; at most 5 metadata keys.
+  - **Not checked:** URL and email formats; enum values; `card` being USD-only.
+  - **Refunds:** `charge` is required with the `ch_` prefix, through `pathID`'s rules; `reason` is optional.
+  - **Checkout:**
+    - `line_items` must have 1 to 50 entries. Each needs `unit_amount` ≥ 1 and a `name` of 2 to 70 characters. `description` is 4 to 150 if set, `quantity` is 1 to 99 if set (0 means omitted), and `images` holds at most 2.
+    - `success_url`, `cancel_url` and `currency` are required.
+    - `payment_method_types` holds at most 8.
+    - `mode` is set to `payment` when it's empty, since `payment` is its only value.
+  - **Expansion** is `ExpandLineItems bool`, which encodes as `expand: ["line_items"]`. A nil `LineItems` means the items weren't included.
+- **List filters are closed.** Refunds take `processing`, `succeeded` and `failed`; sessions take `open`, `complete` and `expired`; both take `usd`/`zwg` and the dates. The shared date and currency rules move into one helper that charges use too.
+- **`collected_information`** is in SPEC but not in the YAML. It is left out: the YAML wins, and lenient decoding ignores it.
+- **`LogValue` logs only safe fields.**
+  - Refund: id, status, amount, currency, charge, failure_code. Not `reason` (free text) or `refund_details` (a customer number).
+  - Session: id, status, payment_status, amount_total, currency, livemode, charge_reference. Not the email, client_reference_id, url, shipping or metadata.
+  - `client_secret` is `ClientSecret`.
+- **Money help.** `Refunds.Create`'s doc says:
+  - a retry with a fresh key after an unknown outcome is safe, because Payonify answers 422 `charge_already_refunded`;
+  - to find the refund, read `Charges.Get(id).RefundReference`, since `Refunds.List` has no `charge` filter.
+- **Webhooks.**
+  - `ev.Refund()` for `refund.*` and `ev.CheckoutSession()` for `checkout.*`, in the shape of `ev.Charge()`.
+  - The `CheckoutSession()` doc says a `checkout.failed` can be followed by `checkout.succeeded` for the same session and that `created` is whole seconds, so it tells merchants to `Get` the session rather than trust event order.
+
+**Tasks:**
+
+- **4.1 Refunds:** the types, params, service, contract and the shared list-filter helper. `c.Refunds` is wired here.
+- **4.2 Checkout session types:** the response types, enums and contract. This runs in parallel with 4.1; it touches neither `client.go` nor any list-filter code.
+- **4.3 Checkout params:** create, expire and list params, with validation and goldens.
+- **4.4 Checkout service:** `c.Checkout.Sessions`, plus the read-after-create 404 retry.
+- **4.5 Webhook accessors:** `ev.Refund()` and `ev.CheckoutSession()`.
+- **4.6 Live suite and exit:**
+  - live tests for refunds and checkout, with the 404 probe;
+  - fuzzing;
+  - updates to SPEC, GLOSSARY and HANDOFF.
+
 ## Sections 2 to 7 (detailed when we reach each one)
 
 2. **Charges**: detailed in "Section 2" below.

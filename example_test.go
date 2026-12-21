@@ -119,6 +119,27 @@ func ExampleChargeService_Create() {
 	// Output: ch_123 requires_authorization
 }
 
+// A refund returns everything the customer paid, fee included, so its amount can be more than the
+// charge's. After an unknown outcome, calling Create again is safe: a charge can be refunded only once.
+func ExampleRefundService_Create() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"id":"re_123","object":"refund","charge":"ch_123","status":"processing","amount":{"value":1030,"currency":"usd"}}`)
+	}))
+	defer srv.Close()
+	c, err := payonify.New("pk_test_example", "sk_test_example", payonify.WithBaseURL(srv.URL))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	r, err := c.Refunds.Create(context.Background(), &payonify.RefundCreateParams{Charge: "ch_123", Reason: "duplicate order"})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(r.Status, r.Amount.Value, r.Amount.Currency)
+	// Output: processing 1030 usd
+}
+
 // When a Create fails with a *TransportError, the charge may already exist. The error carries the
 // Idempotency-Key the SDK generated, so the retry reuses it and can't charge twice.
 func ExampleTransportError_retry() {
