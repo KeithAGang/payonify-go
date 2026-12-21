@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-21. **Section 4 (refunds and checkout sessions) is complete** on branch `section-4-refunds-checkout`, not yet merged into `main`. The live suite ran with Keith's OK (21 pass, 2 skip). The receiver and tunnel are stopped.
+Last updated: 2026-12-21. **Section 4 (refunds and checkout sessions) is complete and merged into `main`** (fast-forward to `48c267a`, Keith's OK). The receiver and tunnel are stopped.
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -91,7 +91,7 @@ This is the walk-through to give Keith at the start of a session, in this order,
 
 ## Next step
 
-1. **Ask Keith whether to merge `section-4-refunds-checkout` into `main`** (a fast-forward). Then make the branch for Section 5.
+1. **Make the branch for Section 5** (`section-5-payouts-transfers`) from `main`.
 2. **Section 5: payouts, transfers (with balance) and reversals.** Grill it with Keith first. PLAN and SPEC hold what it builds on:
    - the reversal exactly-one-of check;
    - the `Transfers.Get("balance")` path guard, which `pathID` already refuses;
@@ -221,7 +221,7 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 4.5 Webhook accessors | Done, `07a7809`. `ev.Refund()` and `ev.CheckoutSession()` on a shared `decodeObject`. `webhook` coverage is 100%. |
 | 4.6 Live suite | **Run live 2026-12-21** with Keith's OK: 21 pass; InnBucks and O'mari skipped. Findings are in SPEC, "Live findings, Section 4": the refund fee (100 gives 102), refunds settling in about 2.3 s, **no** read-after-create 404 in 3 probes (the retry stays as a safety net), array params reported unindexed (`line_items`), and `failure_code` now set on `Get`. **Bug found and fixed (`0be944a`):** a 422 with `"message":{}` lost its code, so `IsCode` and `IsInvalidParam` failed; `message` now decodes leniently, and 4 mutations were caught. 15 of 15 real captures verify, including 2 real `refund.succeeded` events, which decode strictly. |
 | Section 4 exit | Done (2026-12-21). `check.sh` passes: root 99.8%, `webhook` and `internal/wire` 100%, 98.8% in total. All four fuzzers ran 30 s clean. SPEC and GLOSSARY are updated (a checkout session creates its charge up front). |
-| Section 4 | **Complete** on `section-4-refunds-checkout`. **Not merged yet: ask Keith.** |
+| Section 4 | **Complete** and merged into `main` (fast-forward to `48c267a`, 2026-12-21, Keith's OK). |
 | Sections 5 to 7 | Not started |
 
 Settled in the 0.2 grilling:
@@ -233,4 +233,4 @@ Settled in the 0.2 grilling:
 
 ## Prompt for a fresh session
 
-> We're continuing the payonify-go SDK (Go, repo at ~/OSC/payonify-go-sdk). Read docs/HANDOFF.md first, then docs/PLAN.md, and skim docs/SPEC.md and GLOSSARY.md. Before any new work, walk me through how the SDK runs today, following HANDOFF's "How the SDK works today" and pointing at the real files. Keep it short and stop for my questions. Then take "Next step": ask me about merging section-4-refunds-checkout into main, and grill Section 5 (payouts, transfers, reversals) with me before writing any brief. Be explicit about successes and failures. Don't start the docker stack or run the live suite without asking me.
+> We're continuing the payonify-go SDK (Go, repo at ~/OSC/payonify-go-sdk). Read docs/HANDOFF.md first, then docs/PLAN.md, and skim docs/SPEC.md and GLOSSARY.md. Before any new work, walk me through how the SDK runs today, following HANDOFF's "How the SDK works today" and pointing at the real files. Keep it short and stop for my questions. Then take "Next step": grill Section 5 (payouts, transfers, reversals) with me before writing any brief. Be explicit about successes and failures. Don't start the docker stack or run the live suite without asking me.
