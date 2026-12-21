@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-21. **Section 7 (`payonifytest`) is complete on branch `section-7-payonifytest`**, not merged yet. With it, every section in PLAN is built. Section 6 (`All()` iterators) is merged into `main` and proven live on charges. Section 5 is merged into `main` but **isn't proven live: B2C isn't enabled on Keith's test project.** The receiver and tunnel are stopped.
+Last updated: 2026-12-21. **Section 7 (`payonifytest`) is complete and merged into `main`.** With it, every section in PLAN is built. Section 6 (`All()` iterators) is merged into `main` and proven live on charges. Section 5 is merged into `main` but **isn't proven live: B2C isn't enabled on Keith's test project.** The receiver and tunnel are stopped.
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -109,9 +109,8 @@ This is the walk-through to give Keith at the start of a session, in this order,
 
 ## Next step
 
-1. **Ask Keith about merging `section-7-payonifytest` into `main`** (a fast-forward).
-2. **Keith asks team@payonify.com to enable B2C** on the test project, and whether it is standard or Relay. Then re-run `scripts/live.sh` with his OK: the 10 Section 5 tests and the three B2C rows of `TestLiveAllOtherServices` stop skipping.
-3. **Every PLAN section is built.** What is left before a v0.1.0 tag is Keith's call: a GitHub remote, CI on Go 1.26 and 1.27, adding the repo to the weekly CVE routine, a README with usage, and the open items below. Ask him which comes first.
+1. **Keith asks team@payonify.com to enable B2C** on the test project, and whether it is standard or Relay. Then re-run `scripts/live.sh` with his OK: the 10 Section 5 tests and the three B2C rows of `TestLiveAllOtherServices` stop skipping.
+2. **Every PLAN section is built and merged.** What is left before a v0.1.0 tag is Keith's call: a GitHub remote, CI on Go 1.26 and 1.27, adding the repo to the weekly CVE routine, a README with usage, and the open items below. Ask him which comes first.
 
 ## Open items waiting on Keith (or on Payonify)
 
@@ -250,7 +249,7 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | Section 7 grilling | Done (2026-12-21). Keith chose: a scripted fake, not a simulator; the webhook signer plus a signed request; no retries on `srv.Client()`; every documented test number, marked. The rest are in PLAN, "Section 7". |
 | 7.1 `payonifytest` | Done (2026-12-21). Brief: `docs/tasks/7.1-payonifytest.md`. Coverage 100%; 23 of 23 planted faults caught. Before it went out, the advisor found three gaps: examples can't take a TB, markers that overlapped, and the fake TB's `Helper`. A probe confirmed that all six response types survive encode then decode, so no root change was needed. |
 | Section 7 exit | Done (2026-12-21). `check.sh` passes, and all four fuzzers ran 30 s clean. GLOSSARY has "Test number", and the README status is updated. There is no live part: `payonifytest` makes no Payonify calls. |
-| Section 7 | **Complete**, on `section-7-payonifytest`, not merged. |
+| Section 7 | **Complete** and merged into `main` (fast-forward to `144804f`, 2026-12-21, Keith's OK). |
 
 Settled in the 0.2 grilling:
 - MIT licence.
@@ -261,4 +260,4 @@ Settled in the 0.2 grilling:
 
 ## Prompt for a fresh session
 
-> We're continuing the payonify-go SDK (Go, repo at ~/OSC/payonify-go-sdk). Read docs/HANDOFF.md first, then docs/PLAN.md, and skim docs/SPEC.md and GLOSSARY.md. Before any new work, walk me through how the SDK runs today, following HANDOFF's "How the SDK works today" and pointing at the real files. Keep it short and stop for my questions. Then take "Next step": ask me about merging section-7-payonifytest into main, and what comes before a v0.1.0 tag. Be explicit about successes and failures. Don't start the docker stack or run the live suite without asking me.
+> We're continuing the payonify-go SDK (Go, repo at ~/OSC/payonify-go-sdk). Read docs/HANDOFF.md first, then docs/PLAN.md, and skim docs/SPEC.md and GLOSSARY.md. Before any new work, walk me through how the SDK runs today, following HANDOFF's "How the SDK works today" and pointing at the real files. Keep it short and stop for my questions. Then take "Next step": ask me what comes before a v0.1.0 tag. Be explicit about successes and failures. Don't start the docker stack or run the live suite without asking me.
