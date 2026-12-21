@@ -1,0 +1,44 @@
+payonify: Checkout.Sessions.Create: 16 invalid params, request not sent
+  --> param: line_items
+   = rule: must have at most 50 items
+   = got: 51 items
+  --> param: line_items[0].name
+   = rule: must be 2 to 70 characters
+   = got: 1 character
+  --> param: line_items[0].unit_amount
+   = rule: must be at least 1 (minor units)
+   = got: 0
+  --> param: line_items[0].description
+   = rule: must be 4 to 150 characters
+   = got: 3 characters
+  --> param: line_items[0].quantity
+   = rule: must be between 1 and 99
+   = got: 100
+  --> param: line_items[0].images
+   = rule: must have at most 2 URLs
+   = got: 3 URLs
+  --> param: line_items[3].name
+   = rule: is required
+  --> param: line_items[3].unit_amount
+   = rule: must be at least 1 (minor units)
+   = got: -1
+  --> param: line_items[3].quantity
+   = rule: must be between 1 and 99
+   = got: -1
+  --> param: success_url
+   = rule: is required
+  --> param: cancel_url
+   = rule: is required
+  --> param: currency
+   = rule: is required
+  --> param: payment_method_types
+   = rule: must have at most 8 methods
+   = got: 9 methods
+  --> param: metadata
+   = rule: must have at most 5 keys
+   = got: 6 keys
+  --> param: shipping.name
+   = rule: is required
+  --> param: shipping.address.country
+   = rule: must be ZW; only Zimbabwe is supported
+   = got: "ZA"
