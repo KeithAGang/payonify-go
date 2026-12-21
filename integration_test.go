@@ -455,3 +455,364 @@ func TestLiveNotFound(t *testing.T) {
 	}
 	note(t, "not found: status %d, code %s, type %s", e.HTTPStatus, e.Code, e.Type)
 }
+
+// ---- Task 4.6: refunds and checkout sessions ----
+
+// rawGet GETs path through c.request into a json.RawMessage, bypassing the services (and their retries).
+func rawGet(t *testing.T, c *Client, path string, q url.Values) (json.RawMessage, error) {
+	t.Helper()
+	var raw json.RawMessage
+	_, err := c.request(ctx(t), "rawget", http.MethodGet, path, q, nil, &raw, nil)
+	return raw, err
+}
+
+// paidCharge makes an EcoCash charge that has succeeded.
+func paidCharge(t *testing.T, c *Client, name string) *Charge {
+	t.Helper()
+	ch := mustCreate(t, c, name, EcoCash("771111111"), true)
+	return waitStatus(t, c, ch.ID, ChargeStatusSucceeded)
+}
+
+// errSummary describes err without echoing anything secret: status, code and param only.
+func errSummary(err error) string {
+	if e, ok := errors.AsType[*Error](err); ok {
+		return fmt.Sprintf("status %d, code %q, param %q", e.HTTPStatus, e.Code, e.Param)
+	}
+	return fmt.Sprintf("error of type %T", err)
+}
+
+func TestLiveRefundEcoCash(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	ch := paidCharge(t, c, "refund-ecocash-charge")
+	start := time.Now()
+	r, err := c.Refunds.Create(ctx(t), &RefundCreateParams{Charge: ch.ID, Reason: "live test", Metadata: Metadata{"run": runID()}},
+		WithIdempotencyKey(runKey(t, "refund-ecocash")))
+	if err != nil {
+		t.Fatalf("Refunds.Create: %v", err)
+	}
+	note(t, "refund %s first status: %s", r.ID, r.Status)
+	cx := ctx(t)
+	deadline := time.Now().Add(90 * time.Second)
+	for r.Status == RefundStatusProcessing {
+		if time.Now().After(deadline) {
+			t.Fatalf("refund %s still processing after 90s", r.ID)
+		}
+		time.Sleep(2 * time.Second)
+		r, err = c.Refunds.Get(cx, r.ID)
+		if err != nil {
+			t.Fatalf("Refunds.Get: %v", err)
+		}
+	}
+	settle := time.Since(start)
+	if r.Charge != ch.ID {
+		t.Errorf("refund.Charge = %q, want %q", r.Charge, ch.ID)
+	}
+	switch r.Status {
+	case RefundStatusSucceeded:
+	case RefundStatusFailed:
+		note(t, "refund %s failed: failure_code %q", r.ID, r.FailureCode)
+		t.Errorf("refund %s ended failed (failure_code %q)", r.ID, r.FailureCode)
+	default:
+		t.Errorf("refund %s ended with status %q", r.ID, r.Status)
+	}
+	if r.Amount.Currency != ch.Amount.Currency {
+		t.Errorf("refund currency %q, charge currency %q", r.Amount.Currency, ch.Amount.Currency)
+	}
+	note(t, "refund amount %d, charge amount %d, difference (fee) %d %s", r.Amount.Value, ch.Amount.Value,
+		r.Amount.Value-ch.Amount.Value, r.Amount.Currency)
+	note(t, "refund %s took %s from Create to a final status (polling every 2 s)", r.ID, settle.Round(100*time.Millisecond))
+	got, err := c.Charges.Get(cx, ch.ID)
+	if err != nil {
+		t.Fatalf("Charges.Get: %v", err)
+	}
+	note(t, "charge %s RefundReference %q equals refund ID: %t", ch.ID, got.RefundReference, got.RefundReference == r.ID)
+
+	raw, err := rawGet(t, c, "/refunds/"+r.ID, nil)
+	if err != nil {
+		t.Fatalf("raw Get refund: %v", err)
+	}
+	strictDecode(t, "refund", raw, new(Refund))
+}
+
+func TestLiveRefundTwice(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	ch := paidCharge(t, c, "refund-twice-charge")
+	if _, err := c.Refunds.Create(ctx(t), &RefundCreateParams{Charge: ch.ID}, WithIdempotencyKey(runKey(t, "refund-twice-1"))); err != nil {
+		t.Fatalf("first Refunds.Create: %v", err)
+	}
+	_, err := c.Refunds.Create(ctx(t), &RefundCreateParams{Charge: ch.ID}, WithIdempotencyKey(runKey(t, "refund-twice-2")))
+	if err == nil {
+		t.Fatal("second refund of the same charge succeeded")
+	}
+	if !IsCode(err, CodeChargeAlreadyRefunded) {
+		t.Errorf("second refund: want charge_already_refunded, got %s", errSummary(err))
+	}
+}
+
+func TestLiveRefundUnpaidCharge(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	ch := mustCreate(t, c, "refund-unpaid-charge", nil, false)
+	_, err := c.Refunds.Create(ctx(t), &RefundCreateParams{Charge: ch.ID}, WithIdempotencyKey(runKey(t, "refund-unpaid")))
+	if err == nil {
+		t.Fatal("refund of an unpaid charge succeeded")
+	}
+	if !IsCode(err, CodeChargeInvalidState) {
+		note(t, "refund of unpaid charge: %s", errSummary(err))
+		t.Errorf("want charge_invalid_state, got %s", errSummary(err))
+	}
+}
+
+func TestLiveRefundList(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	l, err := c.Refunds.List(ctx(t), &RefundListParams{ListParams: ListParams{First: 5}})
+	if err != nil {
+		t.Fatalf("Refunds.List: %v", err)
+	}
+	note(t, "refund page 1: PageSize %d, HasNextPage %t, HasPreviousPage %t, %d items",
+		l.Paging.PageSize, l.Paging.HasNextPage, l.Paging.HasPreviousPage, len(l.Data))
+	if l.Paging.PageSize == 0 && len(l.Data) > 0 {
+		t.Error("paging is absent: PageSize is 0 on a non-empty page")
+	}
+	s, err := c.Refunds.List(ctx(t), &RefundListParams{ListParams: ListParams{First: 5}, Status: RefundStatusSucceeded})
+	if err != nil {
+		t.Fatalf("Refunds.List succeeded: %v", err)
+	}
+	for _, r := range s.Data {
+		if r.Status != RefundStatusSucceeded {
+			t.Errorf("refund %s has status %s in a succeeded list", r.ID, r.Status)
+		}
+	}
+	raw, err := rawGet(t, c, "/refunds", url.Values{"first": {"20"}})
+	if err != nil {
+		t.Fatalf("raw List: %v", err)
+	}
+	strictDecode(t, "refund list page", raw, new(List[Refund]))
+}
+
+// sessionParams makes a 2-line-item session: 1 x 500 and 2 x 750, 2000 in all.
+func sessionParams(expand bool) (*CheckoutSessionCreateParams, int64) {
+	return &CheckoutSessionCreateParams{
+		LineItems: []LineItemParams{
+			{Name: "Live test item one", UnitAmount: 500, Quantity: 1},
+			{Name: "Live test item two", UnitAmount: 750, Quantity: 2},
+		},
+		Currency:           CurrencyUSD,
+		SuccessURL:         "https://example.com/success?session_id={CHECKOUT_SESSION_ID}",
+		CancelURL:          "https://example.com/cancel",
+		ExpandLineItems:    expand,
+		ClientReferenceID:  runID(),
+		PaymentMethodTypes: []CheckoutPaymentMethod{CheckoutPaymentMethodEcoCash, CheckoutPaymentMethodOneMoney},
+	}, 500*1 + 750*2
+}
+
+func TestLiveCheckoutCreateGetExpire(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	params, total := sessionParams(true)
+	createKey := runKey(t, "checkout-create")
+	s, err := c.Checkout.Sessions.Create(ctx(t), params, WithIdempotencyKey(createKey))
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if !strings.HasPrefix(s.ID, "cs_") {
+		t.Errorf("ID %q lacks prefix cs_", s.ID)
+	}
+	if !strings.HasPrefix(s.ChargeReference, "ch_") {
+		t.Errorf("ChargeReference %q lacks prefix ch_", s.ChargeReference)
+	}
+	if s.Status != CheckoutSessionStatusOpen {
+		t.Errorf("status = %s, want open", s.Status)
+	}
+	if s.PaymentStatus != CheckoutPaymentStatusRequiresPaymentMethod {
+		t.Errorf("payment_status = %s, want requires_payment_method", s.PaymentStatus)
+	}
+	if s.AmountTotal != total || s.AmountSubtotal != total {
+		t.Errorf("amount_total %d, amount_subtotal %d, want both %d", s.AmountTotal, s.AmountSubtotal, total)
+	}
+	if len(s.LineItems) != 2 {
+		t.Errorf("%d line items, want 2", len(s.LineItems))
+	}
+	if strings.Contains(s.SuccessURL, "{CHECKOUT_SESSION_ID}") || !strings.Contains(s.SuccessURL, s.ID) {
+		t.Errorf("SuccessURL did not get the session id in place of {CHECKOUT_SESSION_ID}: has id %t, has placeholder %t",
+			strings.Contains(s.SuccessURL, s.ID), strings.Contains(s.SuccessURL, "{CHECKOUT_SESSION_ID}"))
+	}
+	if s.URL == "" {
+		t.Error("URL is empty")
+	}
+
+	g, err := c.Checkout.Sessions.Get(ctx(t), s.ID)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if g.ID != s.ID {
+		t.Errorf("Get returned %s, want %s", g.ID, s.ID)
+	}
+
+	expireKey := runKey(t, "checkout-expire")
+	e, err := c.Checkout.Sessions.Expire(ctx(t), s.ID, WithIdempotencyKey(expireKey))
+	if err != nil {
+		t.Fatalf("Expire: %v", err)
+	}
+	if e.Status != CheckoutSessionStatusExpired {
+		t.Errorf("status after Expire = %s, want expired", e.Status)
+	}
+	_, err = c.Checkout.Sessions.Expire(ctx(t), s.ID, WithIdempotencyKey(runKey(t, "checkout-expire-again")))
+	if !IsCode(err, CodeCheckoutSessionAlreadyExpired) {
+		t.Errorf("second Expire: want checkout_session_already_expired, got %v", errSummary(err))
+	}
+	if ae, ok := errors.AsType[*Error](err); ok {
+		note(t, "second Expire: HTTP status %d (expected 422)", ae.HTTPStatus)
+	}
+
+	ch, err := c.Charges.Get(ctx(t), s.ChargeReference)
+	if err != nil {
+		t.Fatalf("Charges.Get %s: %v", s.ChargeReference, err)
+	}
+	note(t, "charge %s status after the session expired: %s", ch.ID, ch.Status)
+
+	// Strict decodes. Create and Expire replay with their own keys (same body) to get the raw bodies; if a
+	// replay doesn't return the saved body, this still decodes whatever the server sent.
+	var raw json.RawMessage
+	if _, err := c.request(ctx(t), "raw", http.MethodPost, "/checkout/sessions", nil, params, &raw, []RequestOption{WithIdempotencyKey(createKey)}); err != nil {
+		t.Errorf("raw create replay: %v", err)
+	} else {
+		strictDecode(t, "checkout create", raw, new(CheckoutSession))
+	}
+	if raw, err := rawGet(t, c, "/checkout/sessions/"+s.ID, nil); err != nil {
+		t.Errorf("raw get: %v", err)
+	} else {
+		strictDecode(t, "checkout get", raw, new(CheckoutSession))
+	}
+	var rawExp json.RawMessage
+	if _, err := c.request(ctx(t), "raw", http.MethodPost, "/checkout/sessions/"+s.ID+"/expire", nil, nil, &rawExp, []RequestOption{WithIdempotencyKey(expireKey)}); err != nil {
+		t.Errorf("raw expire replay: %v", err)
+	} else {
+		strictDecode(t, "checkout expire", rawExp, new(CheckoutSession))
+	}
+}
+
+func TestLiveCheckoutCreateNoExpand(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	params, _ := sessionParams(false)
+	key := runKey(t, "checkout-noexpand")
+	s, err := c.Checkout.Sessions.Create(ctx(t), params, WithIdempotencyKey(key))
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if s.LineItems != nil {
+		t.Errorf("LineItems = %d items, want nil without ExpandLineItems", len(s.LineItems))
+	}
+	var raw json.RawMessage
+	if _, err := c.request(ctx(t), "raw", http.MethodPost, "/checkout/sessions", nil, params, &raw, []RequestOption{WithIdempotencyKey(key)}); err != nil {
+		t.Fatalf("raw create replay: %v", err)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatalf("raw body: %v", err)
+	}
+	li, present := m["line_items"]
+	note(t, "create without expand: line_items key present %t, value %s", present, strings.TrimSpace(string(li)))
+}
+
+func TestLiveCheckoutReadAfterCreateProbe(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	var largest time.Duration
+	for i := 1; i <= 3; i++ {
+		params, _ := sessionParams(false)
+		s, err := c.Checkout.Sessions.Create(ctx(t), params, WithIdempotencyKey(runKey(t, fmt.Sprintf("checkout-probe-%d", i))))
+		if err != nil {
+			t.Fatalf("Create %d: %v", i, err)
+		}
+		start := time.Now()
+		var misses []string
+		var okAt time.Duration = -1
+		for time.Since(start) < 3*time.Second {
+			_, err := rawGet(t, c, "/checkout/sessions/"+s.ID, nil)
+			el := time.Since(start)
+			if err == nil {
+				okAt = el
+				break
+			}
+			if !IsNotFound(err) {
+				t.Fatalf("raw Get %s: %s", s.ID, errSummary(err))
+			}
+			misses = append(misses, fmt.Sprintf("%dms", el.Milliseconds()))
+			if el > largest {
+				largest = el
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if okAt < 0 {
+			t.Errorf("session %s: no 200 within 3s (404 at %s)", s.ID, strings.Join(misses, ", "))
+			continue
+		}
+		if len(misses) == 0 {
+			note(t, "read-after-create: %s 200 at first try (%dms)", s.ID, okAt.Milliseconds())
+		} else {
+			note(t, "read-after-create: %s 404 at %s; 200 at %dms", s.ID, strings.Join(misses, ", "), okAt.Milliseconds())
+		}
+	}
+	note(t, "read-after-create: largest 404 window seen %dms", largest.Milliseconds())
+}
+
+func TestLiveCheckoutParamIndexProbe(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	body := map[string]any{
+		"line_items": []map[string]any{
+			{"name": "Valid item name", "unit_amount": 500, "quantity": 1},
+			{"name": "x", "unit_amount": 500, "quantity": 1},
+		},
+		"mode":        "payment",
+		"currency":    "usd",
+		"success_url": "https://example.com/success",
+		"cancel_url":  "https://example.com/cancel",
+	}
+	var raw json.RawMessage
+	_, err := c.request(ctx(t), "probe", http.MethodPost, "/checkout/sessions", nil, body, &raw, []RequestOption{WithIdempotencyKey(runKey(t, "checkout-index-probe"))})
+	if err == nil {
+		note(t, "index probe: the server accepted a 1-character line item name")
+		return
+	}
+	if e, ok := errors.AsType[*Error](err); ok {
+		note(t, "index probe: HTTPStatus %d, Code %q, Param %q", e.HTTPStatus, e.Code, e.Param)
+	} else {
+		note(t, "index probe: error of another kind: %T", err)
+	}
+}
+
+func TestLiveCheckoutList(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	params, _ := sessionParams(false)
+	s, err := c.Checkout.Sessions.Create(ctx(t), params, WithIdempotencyKey(runKey(t, "checkout-list-create")))
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, err := c.Checkout.Sessions.Expire(ctx(t), s.ID, WithIdempotencyKey(runKey(t, "checkout-list-expire"))); err != nil {
+		t.Fatalf("Expire: %v", err)
+	}
+	l, err := c.Checkout.Sessions.List(ctx(t), &CheckoutSessionListParams{ListParams: ListParams{First: 5}, Status: CheckoutSessionStatusExpired})
+	if err != nil {
+		t.Fatalf("List expired: %v", err)
+	}
+	if len(l.Data) == 0 {
+		t.Error("expired list is empty right after expiring a session")
+	}
+	for _, x := range l.Data {
+		if x.Status != CheckoutSessionStatusExpired {
+			t.Errorf("session %s has status %s in an expired list", x.ID, x.Status)
+		}
+	}
+	raw, err := rawGet(t, c, "/checkout/sessions", url.Values{"first": {"20"}, "status": {"expired"}})
+	if err != nil {
+		t.Fatalf("raw List: %v", err)
+	}
+	strictDecode(t, "checkout list page", raw, new(List[CheckoutSession]))
+}
