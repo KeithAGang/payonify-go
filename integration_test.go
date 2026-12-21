@@ -816,3 +816,449 @@ func TestLiveCheckoutList(t *testing.T) {
 	}
 	strictDecode(t, "checkout list page", raw, new(List[CheckoutSession]))
 }
+
+// ---- Task 5.5: payouts, transfers and reversals ----
+
+var (
+	kindOnce sync.Once
+	kindVal  string
+	kindErr  string
+)
+
+// projectKind says whether the test project is "relay" or "standard", by asking for the Relay balance. It runs
+// once per process and every test notes the answer.
+func projectKind(t *testing.T, c *Client) string {
+	t.Helper()
+	kindOnce.Do(func() {
+		_, err := c.Transfers.Balance(ctx(t))
+		switch {
+		case err == nil:
+			kindVal = "relay"
+		case IsCode(err, CodeRelayNotEnabled):
+			kindVal = "standard"
+		default:
+			kindErr = "project kind probe (Transfers.Balance) failed: " + errSummary(err)
+		}
+	})
+	if kindErr != "" {
+		t.Fatal(kindErr)
+	}
+	note(t, "project kind: %s", kindVal)
+	return kindVal
+}
+
+// skipIfB2COff skips the test when the project can't make the call at all: B2C or the payment type isn't
+// enabled, or a Relay project was refused a payout.
+func skipIfB2COff(t *testing.T, kind string, err error) {
+	t.Helper()
+	if IsCode(err, CodePaymentTypeNotAllowed) || IsCode(err, CodeB2CNotAllowed) || IsCode(err, CodeRelayPayoutNotAllowed) {
+		note(t, "B2C not usable on this %s project: %s", kind, errSummary(err))
+		t.Skip("B2C not enabled for this project")
+	}
+}
+
+func requireKind(t *testing.T, c *Client, want string) {
+	t.Helper()
+	if k := projectKind(t, c); k != want {
+		t.Skipf("project is %s, test needs %s", k, want)
+	}
+}
+
+// codeOf returns the error's code and HTTP status, or fails the test if err isn't an *Error.
+func codeOf(t *testing.T, err error) (ErrorCode, int) {
+	t.Helper()
+	e, ok := errors.AsType[*Error](err)
+	if !ok {
+		t.Fatalf("want *Error, got %T", err)
+	}
+	return e.Code, e.HTTPStatus
+}
+
+// waitPayout polls Get every 2 s until the payout isn't pending or limit passes. It returns the last payout
+// and the time taken.
+func waitPayout(t *testing.T, c *Client, id string, limit time.Duration) (*Payout, time.Duration) {
+	t.Helper()
+	cx, start := ctx(t), time.Now()
+	for {
+		p, err := c.Payouts.Get(cx, id)
+		if err != nil {
+			t.Fatalf("Payouts.Get %s: %s", id, errSummary(err))
+		}
+		if p.Status != PayoutStatusPending || time.Since(start) > limit {
+			return p, time.Since(start)
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+func waitTransfer(t *testing.T, c *Client, id string, limit time.Duration) (*Transfer, time.Duration) {
+	t.Helper()
+	cx, start := ctx(t), time.Now()
+	for {
+		tr, err := c.Transfers.Get(cx, id)
+		if err != nil {
+			t.Fatalf("Transfers.Get %s: %s", id, errSummary(err))
+		}
+		if tr.Status != TransferStatusPending || time.Since(start) > limit {
+			return tr, time.Since(start)
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+func waitReversal(t *testing.T, c *Client, id string, limit time.Duration) (*Reversal, time.Duration) {
+	t.Helper()
+	cx, start := ctx(t), time.Now()
+	for {
+		r, err := c.Reversals.Get(cx, id)
+		if err != nil {
+			t.Fatalf("Reversals.Get %s: %s", id, errSummary(err))
+		}
+		if r.Status != ReversalStatusProcessing || time.Since(start) > limit {
+			return r, time.Since(start)
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+// validateNumbers runs a recipient check through validate for the three test numbers and notes the outcomes.
+func validateNumbers(t *testing.T, validate func(*Destination) (*RecipientCheck, error)) {
+	t.Helper()
+	got, err := validate(EcoCashDestination("772111111"))
+	if err != nil {
+		skipIfB2COff(t, "", err)
+		t.Fatalf("ValidateRecipient 772111111: %s", errSummary(err))
+	}
+	if !got.Valid {
+		t.Error("Valid is false for 772111111")
+	}
+	status := ""
+	if got.Recipient != nil {
+		status = got.Recipient.AccountStatus
+	}
+	note(t, "validate 772111111: valid %t, account_status %q", got.Valid, status)
+	for _, n := range []string{"772111115", "772111116"} {
+		got, err := validate(EcoCashDestination(n))
+		if err == nil {
+			note(t, "validate %s: no error, valid %t", n, got.Valid)
+			continue
+		}
+		e, ok := errors.AsType[*Error](err)
+		if !ok {
+			t.Errorf("validate %s: error of type %T", n, err)
+			continue
+		}
+		note(t, "validate %s: status %d, code %q", n, e.HTTPStatus, e.Code)
+	}
+}
+
+func TestLivePayoutValidate(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	requireKind(t, c, "standard")
+	validateNumbers(t, func(d *Destination) (*RecipientCheck, error) {
+		return c.Payouts.ValidateRecipient(ctx(t), d)
+	})
+}
+
+// reverseTwice makes the second Create with a fresh key and checks that it fails. params is reused.
+func reverseTwice(t *testing.T, c *Client, name string, params *ReversalCreateParams, what string) {
+	t.Helper()
+	_, err := c.Reversals.Create(ctx(t), params, WithIdempotencyKey(runKey(t, name)))
+	if err == nil {
+		t.Errorf("a %s was reversed twice", what)
+		return
+	}
+	if e, ok := errors.AsType[*Error](err); ok {
+		note(t, "second reversal of the same %s: status %d, code %q (already_reversed expected: %t)",
+			what, e.HTTPStatus, e.Code, e.Code == CodeAlreadyReversed)
+	} else {
+		t.Errorf("second reversal: error of type %T", err)
+	}
+}
+
+func TestLivePayoutCreateAndReverse(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	requireKind(t, c, "standard")
+	p, err := c.Payouts.Create(ctx(t), &PayoutCreateParams{
+		Amount: 100, Currency: CurrencyUSD, Description: "live test", Destination: EcoCashDestination("772111111"),
+	}, WithIdempotencyKey(runKey(t, "payout-create")))
+	if err != nil {
+		skipIfB2COff(t, "standard", err)
+		t.Fatalf("Payouts.Create: %s", errSummary(err))
+	}
+	if p.LastResponse == nil || p.LastResponse.StatusCode != http.StatusCreated {
+		t.Errorf("Create status = %+v, want 201", p.LastResponse)
+	}
+	if !strings.HasPrefix(p.ID, "po_") {
+		t.Errorf("ID %q lacks prefix po_", p.ID)
+	}
+	if p.Status != PayoutStatusPending {
+		t.Errorf("status = %s, want pending", p.Status)
+	}
+	note(t, "payout %s created: status %s, amount %d %s", p.ID, p.Status, p.Amount.Value, p.Amount.Currency)
+
+	final, took := waitPayout(t, c, p.ID, 90*time.Second)
+	note(t, "payout %s ended %s after %s (failure_code %q)", p.ID, final.Status, took.Round(100*time.Millisecond), final.FailureCode)
+	switch final.Status {
+	case PayoutStatusPaid:
+	case PayoutStatusFailed:
+		t.Errorf("payout %s failed (failure_code %q)", p.ID, final.FailureCode)
+		return
+	default:
+		t.Errorf("payout %s still %s after 90s", p.ID, final.Status)
+		return
+	}
+	if d := final.DestinationDetails; d == nil || d.MobileMoney == nil || d.MobileMoney.Brand == "" {
+		t.Error("destination_details.mobile_money.brand is empty")
+	}
+
+	rparams := &ReversalCreateParams{Payout: p.ID, Reason: "live test"}
+	r, err := c.Reversals.Create(ctx(t), rparams, WithIdempotencyKey(runKey(t, "payout-reversal")))
+	if err != nil {
+		t.Fatalf("Reversals.Create: %s", errSummary(err))
+	}
+	if r.LastResponse == nil || r.LastResponse.StatusCode != http.StatusCreated {
+		t.Errorf("reversal Create status = %+v, want 201", r.LastResponse)
+	}
+	if !strings.HasPrefix(r.ID, "rev_") {
+		t.Errorf("reversal ID %q lacks prefix rev_", r.ID)
+	}
+	if r.Status != ReversalStatusProcessing {
+		t.Errorf("reversal status = %s, want processing", r.Status)
+	}
+	rf, took := waitReversal(t, c, r.ID, 90*time.Second)
+	note(t, "reversal %s ended %s after %s (failure_code %q); amount %d, payout amount %d",
+		r.ID, rf.Status, took.Round(100*time.Millisecond), rf.FailureCode, rf.Amount.Value, p.Amount.Value)
+
+	reverseTwice(t, c, "payout-reversal-twice", rparams, "payout")
+
+	raw, err := rawGet(t, c, "/payouts/"+p.ID, nil)
+	if err != nil {
+		t.Fatalf("raw Get payout: %s", errSummary(err))
+	}
+	strictDecode(t, "payout", raw, new(Payout))
+	raw, err = rawGet(t, c, "/reversals/"+r.ID, nil)
+	if err != nil {
+		t.Fatalf("raw Get reversal: %s", errSummary(err))
+	}
+	strictDecode(t, "reversal", raw, new(Reversal))
+}
+
+func TestLivePayoutFailureNumbers(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	requireKind(t, c, "standard")
+	for _, n := range []string{"772111113", "772111114", "772111115"} {
+		p, err := c.Payouts.Create(ctx(t), &PayoutCreateParams{
+			Amount: 100, Currency: CurrencyUSD, Destination: EcoCashDestination(n),
+		}, WithIdempotencyKey(runKey(t, "payout-fail-"+n)))
+		if err != nil {
+			skipIfB2COff(t, "standard", err)
+			if e, ok := errors.AsType[*Error](err); ok {
+				note(t, "payout to %s: create refused, status %d, code %q", n, e.HTTPStatus, e.Code)
+			} else {
+				note(t, "payout to %s: create failed with error of type %T", n, err)
+			}
+			continue
+		}
+		final, took := waitPayout(t, c, p.ID, 60*time.Second)
+		note(t, "payout to %s: %s ended %s after %s, failure_code %q", n, p.ID, final.Status,
+			took.Round(100*time.Millisecond), final.FailureCode)
+	}
+}
+
+func TestLivePayoutList(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	requireKind(t, c, "standard")
+	l, err := c.Payouts.List(ctx(t), &PayoutListParams{ListParams: ListParams{First: 5}})
+	if err != nil {
+		t.Fatalf("Payouts.List: %s", errSummary(err))
+	}
+	note(t, "payout page 1: PageSize %d, HasNextPage %t, %d items", l.Paging.PageSize, l.Paging.HasNextPage, len(l.Data))
+	s, err := c.Payouts.List(ctx(t), &PayoutListParams{ListParams: ListParams{First: 5}, Status: PayoutStatusPaid})
+	if err != nil {
+		t.Fatalf("Payouts.List paid: %s", errSummary(err))
+	}
+	for _, p := range s.Data {
+		if p.Status != PayoutStatusPaid {
+			t.Errorf("payout %s has status %s in a paid list", p.ID, p.Status)
+		}
+	}
+	raw, err := rawGet(t, c, "/payouts", url.Values{"first": {"20"}})
+	if err != nil {
+		t.Fatalf("raw List: %s", errSummary(err))
+	}
+	strictDecode(t, "payout list page", raw, new(List[Payout]))
+}
+
+func TestLiveTransferBalance(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	requireKind(t, c, "relay")
+	b, err := c.Transfers.Balance(ctx(t))
+	if err != nil {
+		t.Fatalf("Balance: %s", errSummary(err))
+	}
+	for _, p := range b.Balances {
+		note(t, "pool %s %s: available %d, pending %d, reserved %d", p.Provider, p.Currency, p.Available, p.Pending, p.Reserved)
+	}
+	if len(b.Balances) == 0 {
+		note(t, "balance has no pools")
+	}
+	raw, err := rawGet(t, c, "/transfers/balance", nil)
+	if err != nil {
+		t.Fatalf("raw Get: %s", errSummary(err))
+	}
+	strictDecode(t, "relay balance", raw, new(RelayBalance))
+}
+
+func TestLiveTransferValidate(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	requireKind(t, c, "relay")
+	validateNumbers(t, func(d *Destination) (*RecipientCheck, error) {
+		return c.Transfers.ValidateRecipient(ctx(t), d)
+	})
+}
+
+func TestLiveTransferCreateAndReverse(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	requireKind(t, c, "relay")
+	b, err := c.Transfers.Balance(ctx(t))
+	if err != nil {
+		t.Fatalf("Balance: %s", errSummary(err))
+	}
+	var available int64
+	for _, p := range b.Balances {
+		if p.Provider == "ecocash" && p.Currency == CurrencyUSD {
+			available = p.Available
+		}
+	}
+	if available < 200 {
+		note(t, "ecocash usd available is %d, under 200: a charge has to settle first", available)
+		t.Skip("not enough Relay funds to transfer")
+	}
+	tr, err := c.Transfers.Create(ctx(t), &TransferCreateParams{
+		Amount: 100, Currency: CurrencyUSD, ApplicationFeeAmount: 10, Description: "live test",
+		Destination: EcoCashDestination("772111111"),
+	}, WithIdempotencyKey(runKey(t, "transfer-create")))
+	if err != nil {
+		t.Fatalf("Transfers.Create: %s", errSummary(err))
+	}
+	if tr.LastResponse == nil || tr.LastResponse.StatusCode != http.StatusCreated {
+		t.Errorf("Create status = %+v, want 201", tr.LastResponse)
+	}
+	if !strings.HasPrefix(tr.ID, "tr_") {
+		t.Errorf("ID %q lacks prefix tr_", tr.ID)
+	}
+	if tr.Status != TransferStatusPending {
+		t.Errorf("status = %s, want pending", tr.Status)
+	}
+	final, took := waitTransfer(t, c, tr.ID, 90*time.Second)
+	note(t, "transfer %s ended %s after %s (failure_code %q); amount %d, net_amount %d, application_fee_amount %d",
+		tr.ID, final.Status, took.Round(100*time.Millisecond), final.FailureCode,
+		final.Amount.Value, final.NetAmount.Value, final.ApplicationFeeAmount)
+	switch final.Status {
+	case TransferStatusSucceeded:
+	case TransferStatusFailed:
+		t.Errorf("transfer %s failed (failure_code %q)", tr.ID, final.FailureCode)
+		return
+	default:
+		t.Errorf("transfer %s still %s after 90s", tr.ID, final.Status)
+		return
+	}
+
+	rparams := &ReversalCreateParams{Transfer: tr.ID, Reason: "live test"}
+	r, err := c.Reversals.Create(ctx(t), rparams, WithIdempotencyKey(runKey(t, "transfer-reversal")))
+	if err != nil {
+		t.Fatalf("Reversals.Create: %s", errSummary(err))
+	}
+	if r.LastResponse == nil || r.LastResponse.StatusCode != http.StatusCreated {
+		t.Errorf("reversal Create status = %+v, want 201", r.LastResponse)
+	}
+	if r.Status != ReversalStatusProcessing {
+		t.Errorf("reversal status = %s, want processing", r.Status)
+	}
+	rf, took := waitReversal(t, c, r.ID, 90*time.Second)
+	note(t, "reversal %s ended %s after %s (failure_code %q); amount %d, transfer net_amount %d",
+		r.ID, rf.Status, took.Round(100*time.Millisecond), rf.FailureCode, rf.Amount.Value, final.NetAmount.Value)
+
+	reverseTwice(t, c, "transfer-reversal-twice", rparams, "transfer")
+
+	raw, err := rawGet(t, c, "/transfers/"+tr.ID, nil)
+	if err != nil {
+		t.Fatalf("raw Get transfer: %s", errSummary(err))
+	}
+	strictDecode(t, "transfer", raw, new(Transfer))
+	raw, err = rawGet(t, c, "/reversals/"+r.ID, nil)
+	if err != nil {
+		t.Fatalf("raw Get reversal: %s", errSummary(err))
+	}
+	strictDecode(t, "reversal", raw, new(Reversal))
+}
+
+func TestLiveTransferList(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	requireKind(t, c, "relay")
+	l, err := c.Transfers.List(ctx(t), &TransferListParams{ListParams: ListParams{First: 5}})
+	if err != nil {
+		t.Fatalf("Transfers.List: %s", errSummary(err))
+	}
+	note(t, "transfer page 1: PageSize %d, HasNextPage %t, %d items", l.Paging.PageSize, l.Paging.HasNextPage, len(l.Data))
+	s, err := c.Transfers.List(ctx(t), &TransferListParams{ListParams: ListParams{First: 5}, Status: TransferStatusSucceeded})
+	if err != nil {
+		t.Fatalf("Transfers.List succeeded: %s", errSummary(err))
+	}
+	for _, tr := range s.Data {
+		if tr.Status != TransferStatusSucceeded {
+			t.Errorf("transfer %s has status %s in a succeeded list", tr.ID, tr.Status)
+		}
+	}
+	raw, err := rawGet(t, c, "/transfers", url.Values{"first": {"20"}})
+	if err != nil {
+		t.Fatalf("raw List: %s", errSummary(err))
+	}
+	strictDecode(t, "transfer list page", raw, new(List[Transfer]))
+}
+
+func TestLiveWrongKindRefused(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	kind := projectKind(t, c)
+	dest := EcoCashDestination("772111111")
+	if kind == "standard" {
+		tr, err := c.Transfers.Create(ctx(t), &TransferCreateParams{Amount: 100, Currency: CurrencyUSD, Destination: dest},
+			WithIdempotencyKey(runKey(t, "wrongkind-transfer")))
+		if err == nil {
+			t.Fatalf("Transfers.Create succeeded on a standard project: %s", tr.ID)
+		}
+		code, status := codeOf(t, err)
+		note(t, "Transfers.Create on a standard project: status %d, code %q (relay_not_enabled expected: %t)",
+			status, code, code == CodeRelayNotEnabled)
+		return
+	}
+	p, err := c.Payouts.Create(ctx(t), &PayoutCreateParams{Amount: 100, Currency: CurrencyUSD, Destination: dest},
+		WithIdempotencyKey(runKey(t, "wrongkind-payout")))
+	if err == nil {
+		t.Fatalf("Payouts.Create succeeded on a Relay project: %s", p.ID)
+	}
+	code, status := codeOf(t, err)
+	note(t, "Payouts.Create on a Relay project: status %d, code %q (relay_payout_not_allowed expected: %t)",
+		status, code, code == CodeRelayPayoutNotAllowed)
+}
+
+func TestLiveReversalNotFound(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	_, err := c.Reversals.Get(ctx(t), "rev_doesnotexist0000000000")
+	if !IsNotFound(err) {
+		t.Fatalf("want a not-found error, got %v", err)
+	}
+	code, status := codeOf(t, err)
+	note(t, "reversal not found: status %d, code %q (not_found or resource_missing)", status, code)
+}
