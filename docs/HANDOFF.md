@@ -68,7 +68,14 @@ This is the walk-through to give Keith at the start of a session, in this order,
    - Failures are `*webhook.Error` with a `Kind` and `errors.Is` sentinels (`ErrInvalidConfig`, `ErrMalformedHeader`, `ErrSignatureMismatch`, `ErrOutsideTolerance`, `ErrWrongType`). They come with rustc-style goldens in `webhook/testdata/errors/`. A verified body that doesn't decode is a `*payonify.DecodeError`.
    - All JSON goes through `internal/wire`, the only non-test `encoding/json` importer, as `imports_test.go` enforces. It also scrubs `client_secret` out of snippets.
    - `webhook/example_test.go` shows a correct receiver handler.
-   - `scripts/captures.sh` verifies the real captures in `webhooks/`: 6 of 6 passed on 2026-12-20.
+   - `scripts/captures.sh` verifies the real captures in `webhooks/`: 15 of 15 passed on 2026-12-21, including 2 refunds.
+10. **Refunds and checkout** (Section 4: `refund*.go`, `checkout*.go`).
+   - `c.Refunds.Create/Get/List` follow the charge pattern. A refund's amount includes the customer's fee, and a repeat create is refused with `charge_already_refunded`.
+   - `c.Checkout.Sessions.Create/Get/List/Expire`:
+     - Create validates every line-item rule and checks shipping like a charge's.
+     - `ExpandLineItems` becomes `expand: ["line_items"]`.
+     - Get retries a 404 only for sessions this Client created in the last 10 s (`recentSessions` in `checkout_service.go`).
+   - The list filters for charges, refunds and sessions share `dateCurrencyProblems` in `charge_params.go`.
 
 ## How to run things
 
