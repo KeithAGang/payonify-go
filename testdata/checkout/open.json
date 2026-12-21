@@ -1,0 +1,51 @@
+{
+  "id": "cs_test_open0000000000000001",
+  "object": "checkout_session",
+  "status": "open",
+  "mode": "payment",
+  "metadata": {"order_id": "15", "product": "Testing"},
+  "currency": "usd",
+  "url": "https://checkout.example.com/pay/OPENURLCANARY",
+  "livemode": "false",
+  "payment_method_types": ["ecocash", "onemoney", "card", "zimswitch"],
+  "client_secret": "ch_test_open0000000000000001_secret_LEAKCANARY",
+  "amount_total": 34973,
+  "client_reference_id": "ref-REFCANARY-1",
+  "expires_at": 1746609752,
+  "charge_reference": "ch_test_open0000000000000001",
+  "created": 1746523352,
+  "amount_subtotal": 34973,
+  "cancel_url": "https://example.com/cancel",
+  "payment_link": null,
+  "customer_email": "buyer-EMAILCANARY@example.com",
+  "payment_status": "requires_payment_method",
+  "failure_code": null,
+  "failure_reason": null,
+  "success_url": "https://example.com/success?cs={CHECKOUT_SESSION_ID}",
+  "submit_type": "pay",
+  "shipping": {
+    "name": "Lelah",
+    "carrier": "Fedex",
+    "tracking_number": "rzn1ip1xhlssc65zum9m",
+    "phone": "772111111",
+    "address": {"line1": "2245 Rosanna Creek", "line2": "Apt. 408", "city": "Harare", "province": "Harare", "country": "ZW"}
+  },
+  "line_items": [
+    {
+      "id": "li_test_0001",
+      "name": "Pants",
+      "description": "Practical Granite Car",
+      "quantity": 41,
+      "unit_amount": 853,
+      "images": ["https://example.com/img/1.png", "https://example.com/img/2.png"]
+    },
+    {
+      "id": null,
+      "name": "Hat",
+      "description": null,
+      "quantity": 1,
+      "unit_amount": 0,
+      "images": []
+    }
+  ]
+}

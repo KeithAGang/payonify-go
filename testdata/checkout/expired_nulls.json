@@ -1,0 +1,30 @@
+{
+  "id": "cs_test_expired0000000000001",
+  "object": "checkout_session",
+  "status": "expired",
+  "mode": "payment",
+  "metadata": null,
+  "currency": "usd",
+  "url": "https://checkout.example.com/pay/EXPIREDURL",
+  "livemode": "false",
+  "payment_method_types": ["ecocash", "innbucks", "omari"],
+  "client_secret": "ch_test_expired0000000000001_secret_LEAKCANARY",
+  "amount_total": 900,
+  "client_reference_id": null,
+  "expires_at": 1746609752,
+  "charge_reference": "ch_test_expired0000000000001",
+  "created": 1746523352,
+  "amount_subtotal": 900,
+  "cancel_url": "https://example.com/cancel",
+  "payment_link": null,
+  "customer_email": null,
+  "payment_status": "failed",
+  "failure_code": null,
+  "failure_reason": null,
+  "success_url": "https://example.com/success",
+  "submit_type": null,
+  "shipping": null,
+  "line_items": [
+    {"id": null, "name": "Mug", "description": null, "quantity": 3, "unit_amount": 300, "images": []}
+  ]
+}

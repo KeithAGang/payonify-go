@@ -1,0 +1,30 @@
+{
+  "id": "cs_test_complete0000000000001",
+  "object": "checkout_session",
+  "status": "complete",
+  "mode": "payment",
+  "metadata": {"order_id": "16"},
+  "currency": "usd",
+  "url": "https://checkout.example.com/pay/COMPLETEURL",
+  "livemode": "true",
+  "payment_method_types": ["card"],
+  "client_secret": "ch_test_complete0000000000001_secret_LEAKCANARY",
+  "amount_total": 1250,
+  "client_reference_id": "order-16",
+  "expires_at": 1746609752,
+  "charge_reference": "ch_test_complete0000000000001",
+  "created": 1746523352,
+  "amount_subtotal": 1250,
+  "cancel_url": "https://example.com/cancel",
+  "payment_link": "plink_test_0001",
+  "customer_email": "buyer@example.com",
+  "payment_status": "succeeded",
+  "failure_code": null,
+  "failure_reason": null,
+  "success_url": "https://example.com/success",
+  "submit_type": "donate",
+  "shipping": null,
+  "line_items": [
+    {"id": "li_test_0002", "name": "Donation", "description": "Thank you", "quantity": 1, "unit_amount": 1250, "images": []}
+  ]
+}
