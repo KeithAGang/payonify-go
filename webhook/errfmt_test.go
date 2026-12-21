@@ -27,8 +27,10 @@ func goldenCases() map[string]error {
 		"tolerance_past":       Verify(testBody, h, testSecret, at(testTime().Add(6*time.Minute))),
 		"tolerance_future": Verify(testBody, h, testSecret,
 			at(testTime().Add(-2*time.Minute)), WithTolerance(time.Minute)),
-		"wrong_type":   wrongTypeCase(),
-		"unknown_kind": &Error{Op: "Verify", Kind: Kind(9), Rule: "x"},
+		"wrong_type":          wrongTypeCase(),
+		"wrong_type_refund":   wrongTypeRefundCase(),
+		"wrong_type_checkout": wrongTypeCheckoutCase(),
+		"unknown_kind":        &Error{Op: "Verify", Kind: Kind(9), Rule: "x"},
 	}
 }
 
@@ -161,6 +163,8 @@ func TestNoLeakEverywhere(t *testing.T) {
 	add(Verify(testBody, hdr, "whsec_x"+tail, now), hdr)
 	add(Verify(testBody, hdr, secret, now, WithTolerance(0)), hdr)
 	add(wrongTypeCase(), "")
+	add(wrongTypeRefundCase(), "")
+	add(wrongTypeCheckoutCase(), "")
 	bad := "t=abc, v1=" + sig
 	add(Verify(testBody, bad, secret), bad)
 	bad = "t=" + testT + ", v1=" + sig + "00"
@@ -210,4 +214,24 @@ func wrongTypeCase() error {
 	}
 	_, err = ev.Charge()
 	return err
+}
+
+func wrongTypeFrom(file string, call func(*Event) error) error {
+	b, err := os.ReadFile(filepath.Join("testdata", "events", file))
+	if err != nil {
+		return err
+	}
+	ev, err := ConstructEvent(b, "t="+testT+", v1="+sign(testSecret, testT, b), testSecret, at(testTime()))
+	if err != nil {
+		return err
+	}
+	return call(ev)
+}
+
+func wrongTypeRefundCase() error {
+	return wrongTypeFrom("charge_failed.json", func(e *Event) error { _, err := e.Refund(); return err })
+}
+
+func wrongTypeCheckoutCase() error {
+	return wrongTypeFrom("refund_succeeded.json", func(e *Event) error { _, err := e.CheckoutSession(); return err })
 }

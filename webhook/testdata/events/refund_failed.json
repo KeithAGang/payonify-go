@@ -1,0 +1,22 @@
+{
+  "id": "evt_test_0007",
+  "type": "refund.failed",
+  "object": "event",
+  "created": 1797708483,
+  "livemode": "false",
+  "data": {
+    "object": {
+      "id": "re_test_0007",
+      "object": "refund",
+      "amount": {"value": 103, "currency": "usd"},
+      "created": 1797708470,
+      "charge": "ch_test_0001",
+      "reason": "requested_by_customer",
+      "status": "failed",
+      "metadata": {"order_id": "7"},
+      "failure_code": "refund_failed",
+      "failure_reason": "The network rejected the refund",
+      "refund_details": null
+    }
+  }
+}

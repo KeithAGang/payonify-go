@@ -1,0 +1,3 @@
+webhook: Event.Refund: wrong type
+   = rule: event type is charge.failed, not a refund.* event
+   = help: use the accessor that matches ev.Type, or RawObject for types this SDK doesn't model yet

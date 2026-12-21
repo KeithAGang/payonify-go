@@ -106,17 +106,47 @@ func ConstructEvent(body []byte, header, secret string, opts ...Option) (*Event,
 
 // Charge decodes data.object of a charge.* event. Each call returns a new *Charge, with LastResponse nil.
 func (e *Event) Charge() (*payonify.Charge, error) {
-	if !strings.HasPrefix(string(e.Type), "charge.") {
-		return nil, &Error{Op: "Event.Charge", Kind: KindWrongType,
-			Rule: "event type is " + string(e.Type) + ", not a charge.* event"}
-	}
 	var ch payonify.Charge
-	if err := wire.Decode(e.object, &ch); err != nil {
-		field, want, got := wire.Failure(err)
-		return nil, &payonify.DecodeError{Op: "webhook.Event.Charge", Field: field, Want: want, Got: got,
-			Snippet: wire.Snippet(e.object), Err: err}
+	if err := e.decodeObject("Charge", "charge.", &ch); err != nil {
+		return nil, err
 	}
 	return &ch, nil
+}
+
+// Refund decodes data.object of a refund.* event. Each call returns a new *Refund, with LastResponse nil.
+// A refund's amount includes the customer's fee, so it can be more than the charge's.
+func (e *Event) Refund() (*payonify.Refund, error) {
+	var r payonify.Refund
+	if err := e.decodeObject("Refund", "refund.", &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// CheckoutSession decodes data.object of a checkout.* event. Each call returns a new *CheckoutSession,
+// with LastResponse nil. A checkout.failed can be followed by a checkout.succeeded for the same session,
+// and created is in whole seconds, so events can't be ordered reliably. Call Checkout.Sessions.Get for
+// the current state before acting.
+func (e *Event) CheckoutSession() (*payonify.CheckoutSession, error) {
+	var cs payonify.CheckoutSession
+	if err := e.decodeObject("CheckoutSession", "checkout.", &cs); err != nil {
+		return nil, err
+	}
+	return &cs, nil
+}
+
+// decodeObject decodes data.object into out, or says the event is not a prefix* event.
+func (e *Event) decodeObject(op, prefix string, out any) error {
+	if !strings.HasPrefix(string(e.Type), prefix) {
+		return &Error{Op: "Event." + op, Kind: KindWrongType,
+			Rule: "event type is " + string(e.Type) + ", not a " + prefix + "* event"}
+	}
+	if err := wire.Decode(e.object, out); err != nil {
+		field, want, got := wire.Failure(err)
+		return &payonify.DecodeError{Op: "webhook.Event." + op, Field: field, Want: want, Got: got,
+			Snippet: wire.Snippet(e.object), Err: err}
+	}
+	return nil
 }
 
 // RawObject returns a copy of data.object, for resources this SDK doesn't model yet.

@@ -8,13 +8,30 @@
     "object": {
       "id": "re_test_0004",
       "object": "refund",
-      "status": "succeeded",
-      "amount": {
-        "value": 50,
-        "currency": "usd"
-      },
+      "amount": {"value": 103, "currency": "usd"},
+      "created": 1797708470,
       "charge": "ch_test_0001",
-      "created": 1797708470
+      "reason": "requested_by_customer",
+      "status": "succeeded",
+      "metadata": {"order_id": "7"},
+      "failure_code": null,
+      "failure_reason": null,
+      "refund_details": {
+        "type": "mobile_money",
+        "mobile_money": {
+          "type": "refund",
+          "refund_reference": "TC-TEST-0004",
+          "original_reference": "REF-TEST-0001",
+          "brand": "EcoCash",
+          "customer_number": "771111111",
+          "merchant_code": "000000",
+          "merchant_number": "770000000",
+          "merchant_name": "Test Merchant",
+          "head_name": "Test Head Merchant",
+          "network": "Econet"
+        },
+        "card": null
+      }
     }
   }
 }

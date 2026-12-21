@@ -1,0 +1,3 @@
+webhook: Event.CheckoutSession: wrong type
+   = rule: event type is refund.succeeded, not a checkout.* event
+   = help: use the accessor that matches ev.Type, or RawObject for types this SDK doesn't model yet

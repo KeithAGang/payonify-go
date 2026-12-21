@@ -1,0 +1,40 @@
+{
+  "id": "evt_test_0009",
+  "type": "checkout.failed",
+  "object": "event",
+  "created": 1797708483,
+  "livemode": "false",
+  "data": {
+    "object": {
+      "id": "cs_test_0009",
+      "object": "checkout_session",
+      "status": "open",
+      "mode": "payment",
+      "metadata": {"order_id": "9"},
+      "currency": "usd",
+      "url": "https://checkout.example.com/pay/TESTURL",
+      "livemode": "false",
+      "payment_method_types": ["ecocash", "card"],
+      "client_secret": "ch_test_0009_secret_LEAKCANARY",
+      "amount_total": 1250,
+      "amount_subtotal": 1250,
+      "client_reference_id": "order-9",
+      "expires_at": 1797794883,
+      "charge_reference": "ch_test_0009",
+      "created": 1797708400,
+      "cancel_url": "https://example.com/cancel",
+      "customer_email": "buyer@example.com",
+      "payment_status": "failed",
+      "failure_code": "payment_failed",
+      "failure_reason": "The customer declined",
+      "success_url": "https://example.com/success",
+      "submit_type": "pay",
+      "shipping": null,
+      "payment_link": null,
+      "line_items": [
+        {"id": "li_test_0001", "name": "Mug", "description": "A mug", "quantity": 2, "unit_amount": 500, "images": []},
+        {"id": "li_test_0002", "name": "Tea", "description": null, "quantity": 1, "unit_amount": 250, "images": ["https://example.com/tea.png"]}
+      ]
+    }
+  }
+}
