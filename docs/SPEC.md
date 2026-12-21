@@ -256,6 +256,14 @@ From the Section 4 run of `scripts/live.sh`: 21 tests passed, and InnBucks and O
   A read-only list afterwards showed exactly one refund per charge, so no second refund was made. The `Refunds.Create` doc now says not to treat a 2xx on a repeat as a new refund. `TestLiveRefundTwice` fails only if a different refund ID comes back.
 - **Captures:** 26 of 26 real deliveries verify (17 `charge.succeeded`, 4 `charge.failed`, 5 `refund.succeeded`).
 
+### Live findings, Section 6 (test mode, 2026-12-21)
+
+The three read-only `All()` tests ran with Keith's OK, filtered to charges created up to yesterday (UTC+2).
+- **`All()` follows cursors correctly.** At 2 per page it gave the same 6 charges, in the same order, as one `List` page of 6.
+- **The last page is a clean end.** A walk at 3 per page reached its last page through two cursors: 2 items, `has_next_page: false`, `has_previous_page: true`, and a non-null `end_cursor`. A single last page is the same, apart from `has_previous_page: false`. `All()` gave the same 8 charges with no error.
+- **Refunds and checkout sessions** had no items up to yesterday, so only their empty walk is proven live.
+- **Payouts, transfers and reversals:** `All()` gets 403 `payment_type_not_allowed` on the first page (B2C is off), and the tests skip.
+
 ## Webhooks
 
 Payonify sends 13 event types to your project’s webhook URL, signed with HMAC-SHA256. For every `async` call in the catalogue, the webhook is the only source of the final status.
@@ -352,7 +360,7 @@ The OpenAPI file closed the schema gaps: payment-method shapes, the O’mari OTP
 - [ ] Why does a validation 422 sometimes send `"message":{}` instead of a string (seen 2026-12-21 on checkout create)? Ask team@payonify.com. The SDK tolerates it.
 - [ ] Why the publishable key travels with the secret on server calls, and which calls a publishable key alone may make (`client_secret` is “for the frontend”, but no client endpoint is documented).
 - [ ] `idempotency_error` and `rate_limit_error` appear on the errors page but not in the spec’s error-type enum. What status does an idempotency conflict return (the Node SDK assumes 409)?
-- [ ] The pagination examples still show `has_next_page: true` with `end_cursor: null`. Bug, or a real last-page state?
+- [x] The pagination examples still show `has_next_page: true` with `end_cursor: null`. Bug, or a real last-page state? **Not seen live (2026-12-21):** a last page reached through two cursors has `has_next_page: false`, `has_previous_page: true` and a non-null `end_cursor`. `All()` still guards against the documented state with `ErrBrokenCursor`.
 - [ ] Idempotency scope: per project (spec) or per API key (idempotency page)? It matters when a project rotates keys.
 - [ ] Unreachable EcoCash: payouts validate returns 502 `gateway_error`, transfers validate returns 422 with type `api_error`. Which is intended?
 - [ ] Charge list filter omits `processing`. Does `processing` ever persist, or is it only in the confirm response?

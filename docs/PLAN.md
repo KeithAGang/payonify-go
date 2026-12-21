@@ -420,7 +420,7 @@ Also settled for 2.1 (Opus's defaults, told to Keith):
 3. **`webhook` package**: detailed in "Section 3" above (done 2026-12-20). Tolerance is tested through an unexported clock option, not synctest.
 4. **Refunds and checkout sessions**: detailed in "Section 4" above (done 2026-12-21).
 5. **Payouts, transfers (with balance) and reversals**: detailed in "Section 5" above (done 2026-12-21; not yet proven live, B2C off).
-6. **`All()` iterators** (`iter.Seq2`): detailed in "Section 6" above.
+6. **`All()` iterators** (`iter.Seq2`): detailed in "Section 6" above (done 2026-12-21; proven live on charges, B2C off).
 7. **`payonifytest`**: test numbers and a fake server for SDK users' own tests.
 
 ## Verification (each section)

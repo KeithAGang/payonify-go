@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-21. **Section 5 (payouts, transfers and reversals) is complete in code and merged into `main`** (fast-forward to `8e64943`, Keith's OK). **It isn't proven live: B2C isn't enabled on Keith's test project.** The receiver and tunnel are stopped.
+Last updated: 2026-12-21. **Section 6 (`All()` iterators) is complete on branch `section-6-iterators`**, and proven live on charges. It is not merged yet. Section 5 is merged into `main` but **isn't proven live: B2C isn't enabled on Keith's test project.** The receiver and tunnel are stopped.
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -82,6 +82,12 @@ This is the walk-through to give Keith at the start of a session, in this order,
    - `c.Reversals.Create` takes exactly one of payout and transfer.
    - The webhook accessors are `ev.Payout()`, `ev.Transfer()` and `ev.Reversal()`.
    - **None of it is proven live yet (B2C off).**
+12. **`All()` iterators** (Section 6: `walkAll` in `list.go`, `PagingError` in `error.go`).
+   - Each of the six services with a `List` has `All(ctx, params, opts...) iter.Seq2[*T, error]`.
+   - It walks forward, newest first, at 100 per page unless `First` is set, and refuses `Last` and `Before`.
+   - It snapshots the query at the call, so each `range` starts again from page 1.
+   - Any error is yielded once, and then the walk stops.
+   - It stops with `*PagingError` (`errors.Is(err, ErrBrokenCursor)`) when a page says there is a next page but has no cursor, or sends back the cursor it was given. It never prints a cursor.
 
 ## How to run things
 
@@ -97,9 +103,9 @@ This is the walk-through to give Keith at the start of a session, in this order,
 
 ## Next step
 
-1. **Make the branch for Section 6** (`section-6-iterators`) from `main`.
-2. **Keith asks team@payonify.com to enable B2C** on the test project, and whether it is standard or Relay. Then re-run `scripts/live.sh` with his OK: the 10 Section 5 tests stop skipping and test whichever side applies.
-3. Then Section 6 (the `All()` iterators, with the `ErrBrokenCursor` guard) and Section 7 (`payonifytest`). Grill each with Keith first.
+1. **Ask Keith about merging `section-6-iterators` into `main`** (a fast-forward).
+2. **Keith asks team@payonify.com to enable B2C** on the test project, and whether it is standard or Relay. Then re-run `scripts/live.sh` with his OK: the 10 Section 5 tests and the three B2C rows of `TestLiveAllOtherServices` stop skipping.
+3. Then Section 7 (`payonifytest`): make its branch from `main`, and grill it with Keith first.
 
 ## Open items waiting on Keith (or on Payonify)
 
@@ -231,7 +237,11 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 5.5 Live suite | **Run 2026-12-21** with Keith's OK: 30 tests passed and 2 skipped (InnBucks, O'mari), then the Section 5 tests were fixed to skip on the B2C gate. **B2C is off:** every payout, transfer and reversal call, even `GET /transfers/balance` and `GET /reversals/{id}`, gets 403 `payment_type_not_allowed`. My probe brief had made that fatal; now it skips. **Finding:** a repeat refund with a fresh key got a 2xx once and `charge_already_refunded` twice. A read-only list showed one refund per charge, so no double refund. The `Refunds.Create` doc no longer promises a 422. 26 of 26 captures verify. |
 | Section 5 exit | Done (2026-12-21). `check.sh` passes: root 99.8%, 99.0% in total. All four fuzzers ran 30 s clean. SPEC is updated. **Not proven live:** every Section 5 call (B2C off). |
 | Section 5 | **Complete in code** and merged into `main` (fast-forward to `8e64943`, 2026-12-21, Keith's OK). Not proven live (B2C off). |
-| Sections 6 and 7 | Not started |
+| Section 6 grilling | Done (2026-12-21). Keith chose: a typed `*PagingError`; forward only; also stop on a repeated cursor; 100 per page by default. The rest are in PLAN, "Section 6". |
+| 6.1 `All()` iterators | Done (2026-12-21, `19d0745`). Brief: `docs/tasks/6.1-all-iterators.md`. 21 of 21 planted faults caught. The advisor fixed three gaps in the brief before it went out: the cancel test's contradiction, cloning the query for each range, and exact query checks. |
+| 6.2 Live `All()` | **Run 2026-12-21** with Keith's OK, read-only, filtered to up to yesterday. `All()` matched `List` on 6 charges. The last page, reached through two cursors, is a clean end (`has_next_page: false`, non-null `end_cursor`), so the SPEC question is answered. Refunds and sessions had no items up to yesterday; the B2C rows skip. |
+| Section 6 | **Complete**, on `section-6-iterators`, not merged. |
+| Section 7 | Not started |
 
 Settled in the 0.2 grilling:
 - MIT licence.
@@ -242,4 +252,4 @@ Settled in the 0.2 grilling:
 
 ## Prompt for a fresh session
 
-> We're continuing the payonify-go SDK (Go, repo at ~/OSC/payonify-go-sdk). Read docs/HANDOFF.md first, then docs/PLAN.md, and skim docs/SPEC.md and GLOSSARY.md. Before any new work, walk me through how the SDK runs today, following HANDOFF's "How the SDK works today" and pointing at the real files. Keep it short and stop for my questions. Then take "Next step": grill Section 6 (All() iterators) with me before writing any brief. Be explicit about successes and failures. Don't start the docker stack or run the live suite without asking me.
+> We're continuing the payonify-go SDK (Go, repo at ~/OSC/payonify-go-sdk). Read docs/HANDOFF.md first, then docs/PLAN.md, and skim docs/SPEC.md and GLOSSARY.md. Before any new work, walk me through how the SDK runs today, following HANDOFF's "How the SDK works today" and pointing at the real files. Keep it short and stop for my questions. Then take "Next step": ask me about merging section-6-iterators into main, and grill Section 7 (payonifytest) with me before writing any brief. Be explicit about successes and failures. Don't start the docker stack or run the live suite without asking me.

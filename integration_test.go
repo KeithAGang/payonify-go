@@ -1342,14 +1342,17 @@ func TestLiveAllToEnd(t *testing.T) {
 	t.Parallel()
 	c := liveClient(t)
 	end := yesterdayHarare()
+	// A small page, so the last page is reached by following cursors, which is the state SPEC asks about.
+	const walkPage = 3
 	var manual []string
 	var last *List[Charge]
+	pages := 0
 	cursor := ""
 	for page := 1; ; page++ {
-		if page > 50 {
-			t.Skip("more than 50 pages of charges up to yesterday")
+		if page > 100 {
+			t.Skip("more than 100 pages of charges up to yesterday")
 		}
-		l, err := c.Charges.List(ctx(t), &ChargeListParams{ListParams: ListParams{First: 100, After: cursor}, EndDate: end})
+		l, err := c.Charges.List(ctx(t), &ChargeListParams{ListParams: ListParams{First: walkPage, After: cursor}, EndDate: end})
 		if err != nil {
 			t.Fatalf("Charges.List page %d: %s", page, errSummary(err))
 		}
@@ -1357,19 +1360,21 @@ func TestLiveAllToEnd(t *testing.T) {
 			manual = append(manual, ch.ID)
 		}
 		last = l
+		pages = page
 		if !l.Paging.HasNextPage || l.Paging.EndCursor == "" {
 			break
 		}
 		cursor = l.Paging.EndCursor
 	}
 	p := last.Paging
-	note(t, "last page paging: HasNextPage %t, HasPreviousPage %t, end_cursor empty: %t, PageSize %d, %d items (%d in all)",
-		p.HasNextPage, p.HasPreviousPage, p.EndCursor == "", p.PageSize, len(last.Data), len(manual))
+	note(t, "last page paging: HasNextPage %t, HasPreviousPage %t, end_cursor empty: %t, PageSize %d, %d items (%d in all, page %d of %d per page)",
+		p.HasNextPage, p.HasPreviousPage, p.EndCursor == "", p.PageSize, len(last.Data), len(manual), pages, walkPage)
 	if len(manual) < 3 {
 		t.Skip("fewer than 3 charges up to yesterday")
 	}
 	broken := p.HasNextPage && p.EndCursor == ""
-	got, err := takeIDs(c.Charges.All(ctx(t), &ChargeListParams{EndDate: end}), 0, func(ch *Charge) string { return ch.ID })
+	got, err := takeIDs(c.Charges.All(ctx(t), &ChargeListParams{ListParams: ListParams{First: walkPage}, EndDate: end}), 0,
+		func(ch *Charge) string { return ch.ID })
 	if broken {
 		note(t, "LAST PAGE IS THE BROKEN STATE")
 		var pe *PagingError
