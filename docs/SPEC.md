@@ -243,6 +243,19 @@ From the Section 4 run of `scripts/live.sh`: 21 tests passed, and InnBucks and O
 - **A validation 422 can carry `"message":{}`, an object instead of a string.** Example: a checkout create with a 1-character line-item name got `{"error":{"code":"parameter_invalid","message":{},"type":"invalid_request_error","param":"line_items",…}}`. The SDK first treated that body as unreadable and lost the code. It now decodes a non-string `message` as `""`, so `IsCode` and `IsInvalidParam` still work.
 - **Array params aren't indexed.** In the same 422, `param` was just `line_items`, not `line_items[1].name`. The SDK's own validation, which runs first, names the item (`line_items[1].name`).
 
+### Live findings, Section 5 (test mode, 2026-12-21)
+
+- **B2C isn't enabled on Keith's test project.** Every payout, transfer and reversal call was refused with 403 `payment_type_not_allowed` at `payment_type`: "This project is not authorized for B2C (Business to Customer) transactions."
+  - That includes the read-only `GET /transfers/balance` and `GET /reversals/{id}`.
+  - So the project kind (standard or Relay) can't be told, and **none of the Section 5 calls is proven live yet**. The 10 Section 5 live tests skip with a note.
+  - Keith asks team@payonify.com to enable B2C, then re-runs `scripts/live.sh`.
+- **A repeat refund isn't always refused.** With the first refund still `processing`, a second `Refunds.Create` for the same charge with a fresh key was answered:
+  - with a 2xx in one run;
+  - with 422 `charge_already_refunded` in two others.
+
+  A read-only list afterwards showed exactly one refund per charge, so no second refund was made. The `Refunds.Create` doc now says not to treat a 2xx on a repeat as a new refund. `TestLiveRefundTwice` fails only if a different refund ID comes back.
+- **Captures:** 26 of 26 real deliveries verify (17 `charge.succeeded`, 4 `charge.failed`, 5 `refund.succeeded`).
+
 ## Webhooks
 
 Payonify sends 13 event types to your project’s webhook URL, signed with HMAC-SHA256. For every `async` call in the catalogue, the webhook is the only source of the final status.
@@ -334,6 +347,8 @@ The OpenAPI file closed the schema gaps: payment-method shapes, the O’mari OTP
 - [ ] O'mari confirm with an OTP: the schema marks `omari.mobile_number` required, but the confirm example sends only `otp`. The SDK follows the example. Not checked yet: O'mari isn't enabled on Keith's test project (422 `invalid_payment_method`).
 - [x] Unknown `status` or `currency` filter: 200 with an empty list, no 422 (live, 2026-12-19). The SDK refuses unknown values.
 - [x] Is `failure_code` ever set on `Charges.Get`? On 2026-12-19 it stayed `""` even 10 s after `failed`. On 2026-12-21 it was `payment_failed` on first sight, so Payonify seems to have fixed it. The webhook carries it too.
+- [ ] Enable B2C on the test project so that payouts, transfers and reversals can be tested live. Is the project standard or Relay? Ask team@payonify.com.
+- [ ] A repeat refund with a fresh key was answered once with a 2xx and twice with 422 `charge_already_refunded`. Which is intended, and does the 2xx return the existing refund? Ask team@payonify.com.
 - [ ] Why does a validation 422 sometimes send `"message":{}` instead of a string (seen 2026-12-21 on checkout create)? Ask team@payonify.com. The SDK tolerates it.
 - [ ] Why the publishable key travels with the secret on server calls, and which calls a publishable key alone may make (`client_secret` is “for the frontend”, but no client endpoint is documented).
 - [ ] `idempotency_error` and `rate_limit_error` appear on the errors page but not in the spec’s error-type enum. What status does an idempotency conflict return (the Node SDK assumes 409)?
