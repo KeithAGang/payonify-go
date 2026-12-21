@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"net/http"
 	"net/url"
 	"os"
@@ -1281,4 +1282,229 @@ func TestLiveReversalNotFound(t *testing.T) {
 	}
 	code, status := codeOf(t, err)
 	note(t, "reversal not found: status %d, code %q (not_found or resource_missing)", status, code)
+}
+
+// yesterdayHarare is yesterday's date in UTC+2. Filtering on it as EndDate keeps charges the parallel tests
+// create today out of the lists, so pages don't move between two reads.
+func yesterdayHarare() Date {
+	return DateOf(time.Now().AddDate(0, 0, -1))
+}
+
+// takeIDs ranges over seq, collecting ids until n items (n <= 0: no limit) or the first error.
+func takeIDs[T any](seq iter.Seq2[*T, error], n int, id func(*T) string) ([]string, error) {
+	var ids []string
+	for v, err := range seq {
+		if err != nil {
+			return ids, err
+		}
+		ids = append(ids, id(v))
+		if n > 0 && len(ids) >= n {
+			break
+		}
+	}
+	return ids, nil
+}
+
+// TestLiveChargesAllMatchesList checks that All with First 2 gives the same IDs, in the same order, as one
+// List page of 6. It counts no requests: liveClient builds one shared client, and wrapping its Doer would
+// mean building a second client.
+func TestLiveChargesAllMatchesList(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	end := yesterdayHarare()
+	ref, err := c.Charges.List(ctx(t), &ChargeListParams{ListParams: ListParams{First: 6}, EndDate: end})
+	if err != nil {
+		t.Fatalf("Charges.List: %s", errSummary(err))
+	}
+	if len(ref.Data) < 3 {
+		note(t, "only %d charges up to %s", len(ref.Data), end)
+		t.Skip("fewer than 3 charges up to yesterday")
+	}
+	want := make([]string, len(ref.Data))
+	for i, ch := range ref.Data {
+		want[i] = ch.ID
+	}
+	got, err := takeIDs(c.Charges.All(ctx(t), &ChargeListParams{ListParams: ListParams{First: 2}, EndDate: end}), len(want),
+		func(ch *Charge) string { return ch.ID })
+	if err != nil {
+		t.Fatalf("Charges.All: %s", errSummary(err))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("All gave %v, List gave %v", got, want)
+	}
+	note(t, "All matched List on %d charges (%d pages of 2); request count not measured", len(want), (len(want)+1)/2)
+}
+
+// TestLiveAllToEnd walks the filtered charges by hand to the end, notes how the last page's paging looks,
+// then checks that All ends cleanly on the same data. A last page with has_next_page true and no end_cursor
+// is the broken state SPEC asks about: it is noted, not failed.
+func TestLiveAllToEnd(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	end := yesterdayHarare()
+	var manual []string
+	var last *List[Charge]
+	cursor := ""
+	for page := 1; ; page++ {
+		if page > 50 {
+			t.Skip("more than 50 pages of charges up to yesterday")
+		}
+		l, err := c.Charges.List(ctx(t), &ChargeListParams{ListParams: ListParams{First: 100, After: cursor}, EndDate: end})
+		if err != nil {
+			t.Fatalf("Charges.List page %d: %s", page, errSummary(err))
+		}
+		for _, ch := range l.Data {
+			manual = append(manual, ch.ID)
+		}
+		last = l
+		if !l.Paging.HasNextPage || l.Paging.EndCursor == "" {
+			break
+		}
+		cursor = l.Paging.EndCursor
+	}
+	p := last.Paging
+	note(t, "last page paging: HasNextPage %t, HasPreviousPage %t, end_cursor empty: %t, PageSize %d, %d items (%d in all)",
+		p.HasNextPage, p.HasPreviousPage, p.EndCursor == "", p.PageSize, len(last.Data), len(manual))
+	if len(manual) < 3 {
+		t.Skip("fewer than 3 charges up to yesterday")
+	}
+	broken := p.HasNextPage && p.EndCursor == ""
+	got, err := takeIDs(c.Charges.All(ctx(t), &ChargeListParams{EndDate: end}), 0, func(ch *Charge) string { return ch.ID })
+	if broken {
+		note(t, "LAST PAGE IS THE BROKEN STATE")
+		var pe *PagingError
+		if !errors.Is(err, ErrBrokenCursor) || !errors.As(err, &pe) {
+			t.Fatalf("All on a broken last page: want ErrBrokenCursor, got %v", err)
+		}
+		if pe.Reason != PagingCursorMissing {
+			t.Errorf("PagingError.Reason = %v, want PagingCursorMissing", pe.Reason)
+		}
+	} else if err != nil {
+		t.Fatalf("All: %s", errSummary(err))
+	}
+	if len(got) != len(manual) {
+		t.Fatalf("All gave %d charges, the manual walk %d", len(got), len(manual))
+	}
+	if got[0] != manual[0] || got[len(got)-1] != manual[len(manual)-1] {
+		t.Errorf("All first/last %s/%s, manual walk %s/%s", got[0], got[len(got)-1], manual[0], manual[len(manual)-1])
+	}
+}
+
+// TestLiveAllOtherServices runs All with First 2 on the other five services, stopping after 4 items.
+func TestLiveAllOtherServices(t *testing.T) {
+	t.Parallel()
+	c := liveClient(t)
+	end := yesterdayHarare()
+	lp := func(n int) ListParams { return ListParams{First: n} }
+	rows := []struct {
+		name   string
+		prefix string
+		b2c    bool
+		all    func() ([]string, error)
+		list   func() ([]string, error)
+	}{
+		{"Refunds", prefixRefund, false,
+			func() ([]string, error) {
+				return takeIDs(c.Refunds.All(ctx(t), &RefundListParams{ListParams: lp(2), EndDate: end}), 4, func(v *Refund) string { return v.ID })
+			},
+			func() ([]string, error) {
+				l, err := c.Refunds.List(ctx(t), &RefundListParams{ListParams: lp(4), EndDate: end})
+				if err != nil {
+					return nil, err
+				}
+				var ids []string
+				for _, v := range l.Data {
+					ids = append(ids, v.ID)
+				}
+				return ids, nil
+			}},
+		{"Checkout.Sessions", prefixCheckoutSession, false,
+			func() ([]string, error) {
+				return takeIDs(c.Checkout.Sessions.All(ctx(t), &CheckoutSessionListParams{ListParams: lp(2), EndDate: end}), 4, func(v *CheckoutSession) string { return v.ID })
+			},
+			func() ([]string, error) {
+				l, err := c.Checkout.Sessions.List(ctx(t), &CheckoutSessionListParams{ListParams: lp(4), EndDate: end})
+				if err != nil {
+					return nil, err
+				}
+				var ids []string
+				for _, v := range l.Data {
+					ids = append(ids, v.ID)
+				}
+				return ids, nil
+			}},
+		{"Payouts", prefixPayout, true,
+			func() ([]string, error) {
+				return takeIDs(c.Payouts.All(ctx(t), &PayoutListParams{ListParams: lp(2), EndDate: end}), 4, func(v *Payout) string { return v.ID })
+			},
+			func() ([]string, error) {
+				l, err := c.Payouts.List(ctx(t), &PayoutListParams{ListParams: lp(4), EndDate: end})
+				if err != nil {
+					return nil, err
+				}
+				var ids []string
+				for _, v := range l.Data {
+					ids = append(ids, v.ID)
+				}
+				return ids, nil
+			}},
+		{"Transfers", prefixTransfer, true,
+			func() ([]string, error) {
+				return takeIDs(c.Transfers.All(ctx(t), &TransferListParams{ListParams: lp(2), EndDate: end}), 4, func(v *Transfer) string { return v.ID })
+			},
+			func() ([]string, error) {
+				l, err := c.Transfers.List(ctx(t), &TransferListParams{ListParams: lp(4), EndDate: end})
+				if err != nil {
+					return nil, err
+				}
+				var ids []string
+				for _, v := range l.Data {
+					ids = append(ids, v.ID)
+				}
+				return ids, nil
+			}},
+		{"Reversals", prefixReversal, true,
+			func() ([]string, error) {
+				return takeIDs(c.Reversals.All(ctx(t), &ReversalListParams{ListParams: lp(2), EndDate: end}), 4, func(v *Reversal) string { return v.ID })
+			},
+			func() ([]string, error) {
+				l, err := c.Reversals.List(ctx(t), &ReversalListParams{ListParams: lp(4), EndDate: end})
+				if err != nil {
+					return nil, err
+				}
+				var ids []string
+				for _, v := range l.Data {
+					ids = append(ids, v.ID)
+				}
+				return ids, nil
+			}},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := row.all()
+			if row.b2c {
+				skipIfB2COff(t, "unknown", err)
+			}
+			if err != nil {
+				t.Fatalf("%s.All: %s", row.name, errSummary(err))
+			}
+			note(t, "%s.All gave %d items", row.name, len(got))
+			for _, id := range got {
+				if !strings.HasPrefix(id, row.prefix) {
+					t.Errorf("ID %q lacks the prefix %q", id, row.prefix)
+				}
+			}
+			if len(got) <= 2 {
+				return
+			}
+			want, err := row.list()
+			if err != nil {
+				t.Fatalf("%s.List: %s", row.name, errSummary(err))
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("All gave %v, List gave %v", got, want)
+			}
+		})
+	}
 }
