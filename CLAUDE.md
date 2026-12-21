@@ -40,7 +40,7 @@ integration_test.go livekeys_test.go                 live test-mode suite (-tags
 cmd/webhook-receiver/  compose.yaml                  webhook capture behind a Cloudflare tunnel (dev tool)
 webhook/        signature verification, typed events (Section 3)
 refund*.go checkout*.go                             refunds and checkout sessions (Section 4)
-payout.go transfer.go reversal.go                    later section (5)
+destination.go payout*.go transfer*.go reversal*.go  payouts, transfers, reversals (Section 5)
 payonifytest/   test numbers, fake server for SDK users (Section 7)
 contract/       nested module: OpenAPI contract tests (own go.mod)
 testdata/       error goldens, error codes, charge fixtures
