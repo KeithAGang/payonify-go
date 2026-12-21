@@ -291,3 +291,27 @@ func ExampleTransferService_Balance() {
 	}
 	// Output: ecocash usd 12000 3000 0
 }
+
+// A reversal pulls a succeeded payout back. A payout can be reversed once, so the key comes from your own payout
+// ID: a retry returns the original answer.
+func ExampleReversalService_Create() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"id":"rev_123","object":"reversal","status":"processing","amount":{"value":5000,"currency":"usd"},"payout":"po_123"}`)
+	}))
+	defer srv.Close()
+	c, err := payonify.New("pk_test_example", "sk_test_example", payonify.WithBaseURL(srv.URL))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	rev, err := c.Reversals.Create(context.Background(), &payonify.ReversalCreateParams{
+		Payout: "po_123", Reason: "Order cancelled by the customer",
+	}, payonify.WithIdempotencyKey("reverse-payout-123"))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(rev.ID, rev.Status, rev.Amount.Value, rev.Amount.Currency, rev.Payout)
+	// Output: rev_123 processing 5000 usd po_123
+}

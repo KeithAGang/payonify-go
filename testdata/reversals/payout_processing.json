@@ -1,0 +1,21 @@
+{
+  "id": "rev_processing0000000000001",
+  "object": "reversal",
+  "amount": {"value": 5000, "currency": "usd"},
+  "payout": "po_paid00000000000000000001",
+  "status": "processing",
+  "reason": "Order cancelled by the customer",
+  "reversal_details": {
+    "type": "mobile_money",
+    "mobile_money": {
+      "brand": "EcoCash",
+      "original_reference": "CP260905.2255.T6355636",
+      "reference": null,
+      "customer_number": "772111111",
+      "customer_name": "John Doe",
+      "network": "Econet"
+    }
+  },
+  "livemode": "false",
+  "created": 1763144144
+}

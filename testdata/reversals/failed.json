@@ -1,0 +1,23 @@
+{
+  "id": "rev_failed00000000000000001",
+  "object": "reversal",
+  "amount": {"value": 2500, "currency": "usd"},
+  "payout": "po_paid00000000000000000002",
+  "status": "failed",
+  "reason": null,
+  "reversal_details": {
+    "type": "mobile_money",
+    "mobile_money": {
+      "brand": "EcoCash",
+      "original_reference": null,
+      "reference": null,
+      "customer_number": "772111111",
+      "customer_name": null,
+      "network": "Econet"
+    }
+  },
+  "livemode": "false",
+  "created": 1763144300,
+  "failure_code": "gateway_error",
+  "failure_message": "The provider could not complete the reversal"
+}

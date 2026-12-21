@@ -1,0 +1,14 @@
+{
+  "id": "rev_unknown00000000000000001",
+  "object": "reversal",
+  "amount": {"value": 4200, "currency": "usd"},
+  "transfer": "tr_x",
+  "status": "on_hold",
+  "reason": "x",
+  "reversal_details": {"type": "bank"},
+  "livemode": "true",
+  "created": 1763144500,
+  "failure_code": null,
+  "failure_message": null,
+  "new_field": {"a": 1}
+}

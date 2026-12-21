@@ -1,0 +1,23 @@
+{
+  "id": "rev_succeeded0000000000001",
+  "object": "reversal",
+  "amount": {"value": 4700, "currency": "zwg"},
+  "transfer": "tr_succeeded0000000000000001",
+  "status": "succeeded",
+  "reason": "Order cancelled by the customer",
+  "reversal_details": {
+    "type": "mobile_money",
+    "mobile_money": {
+      "brand": "EcoCash",
+      "original_reference": "CP260905.2255.T6355636",
+      "reference": "TC260905.2257.T6355638",
+      "customer_number": "772111111",
+      "customer_name": "John Doe",
+      "network": "Econet"
+    }
+  },
+  "livemode": "false",
+  "created": 1763144200,
+  "failure_code": null,
+  "failure_message": null
+}

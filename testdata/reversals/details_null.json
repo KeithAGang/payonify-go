@@ -1,0 +1,13 @@
+{
+  "id": "rev_nulls000000000000000001",
+  "object": "reversal",
+  "amount": {"value": 100, "currency": "usd"},
+  "payout": "po_paid00000000000000000003",
+  "status": "processing",
+  "reason": null,
+  "reversal_details": null,
+  "livemode": "false",
+  "created": 1763144400,
+  "failure_code": null,
+  "failure_message": null
+}

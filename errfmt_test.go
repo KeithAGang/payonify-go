@@ -59,6 +59,9 @@ func goldenCases() map[string]error {
 		"validation_transfer_create": &ValidationError{Op: "Transfers.Create", Problems: TransferCreateParams{
 			ApplicationFeeAmount: -1,
 		}.validate()},
+		"validation_reversal_create": &ValidationError{Op: "Reversals.Create", Problems: ReversalCreateParams{
+			Payout: "po_1", Transfer: "tr_1",
+		}.validate()},
 		"validation_checkout_create": &ValidationError{Op: "Checkout.Sessions.Create", Problems: everyCheckoutProblem().validate()},
 		"validation_no_op": &ValidationError{Problems: []Problem{
 			{Param: "amount", Rule: "must be greater than 0", Got: "0"},

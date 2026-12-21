@@ -1,0 +1,3 @@
+payonify: Reversals.Create: 1 invalid param, request not sent
+  --> param: transfer
+   = rule: exactly one of payout or transfer is allowed, not both

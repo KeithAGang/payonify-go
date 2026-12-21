@@ -62,6 +62,7 @@ type Client struct {
 	Refunds   *RefundService
 	Payouts   *PayoutService
 	Transfers *TransferService
+	Reversals *ReversalService
 	// Checkout holds the hosted checkout calls.
 	Checkout CheckoutService
 }
@@ -99,6 +100,7 @@ func New(publishableKey, secretKey string, opts ...Option) (*Client, error) {
 	c.Refunds = &RefundService{c: c}
 	c.Payouts = &PayoutService{c: c}
 	c.Transfers = &TransferService{c: c}
+	c.Reversals = &ReversalService{c: c}
 	c.Checkout.Sessions = &CheckoutSessionService{c: c, recent: newRecentSessions()}
 	return c, nil
 }
