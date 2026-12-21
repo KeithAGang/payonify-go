@@ -315,3 +315,33 @@ func ExampleReversalService_Create() {
 	fmt.Println(rev.ID, rev.Status, rev.Amount.Value, rev.Amount.Currency, rev.Payout)
 	// Output: rev_123 processing 5000 usd po_123
 }
+
+// Loop over every succeeded charge, newest first, without handling pages yourself. The walk stops at
+// the first error. A broken cursor means Payonify sent a page that can't be followed: the charges seen
+// so far are valid, so keep them and try again later.
+func ExampleChargeService_All() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"ch_2"},{"id":"ch_1"}],"paging":{"has_next_page":false,"end_cursor":"c2"}}`)
+	}))
+	defer srv.Close()
+	c, err := payonify.New("pk_test_example", "sk_test_example", payonify.WithBaseURL(srv.URL))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	params := &payonify.ChargeListParams{Status: payonify.ChargeStatusSucceeded}
+	for ch, err := range c.Charges.All(context.Background(), params) {
+		if errors.Is(err, payonify.ErrBrokenCursor) {
+			fmt.Println("paging broke; keep what we have and retry later:", err)
+			break
+		}
+		if err != nil {
+			fmt.Println(err)
+			break
+		}
+		fmt.Println(ch.ID)
+	}
+	// Output:
+	// ch_2
+	// ch_1
+}

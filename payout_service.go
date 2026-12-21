@@ -2,6 +2,7 @@ package payonify
 
 import (
 	"context"
+	"iter"
 	"net/http"
 	"net/url"
 )
@@ -73,6 +74,20 @@ func (s *PayoutService) List(ctx context.Context, params *PayoutListParams, opts
 	}
 	out.LastResponse = last
 	return &out, nil
+}
+
+// All walks every payout forward, newest first, and fetches the next page only when the loop needs it. It
+// asks for 100 per page unless params.First is set. The walk stops at the first error, which comes
+// through exactly as the request returned it. If Payonify sends a page whose cursor can't be followed,
+// the error is a *PagingError that matches ErrBrokenCursor. Cursors last about 24 hours, so a long pause
+// in the loop can make the next page fail. Last and Before are refused with a *ValidationError, because
+// All only pages forward; use List to page backward. Each range starts again from page 1, with the
+// params as they were when All was called. Nothing is sent until the loop starts.
+func (s *PayoutService) All(ctx context.Context, params *PayoutListParams, opts ...RequestOption) iter.Seq2[*Payout, error] {
+	if params == nil {
+		params = &PayoutListParams{}
+	}
+	return walkAll[Payout](s.c, ctx, "Payouts.All", "/payouts", params.ListParams, params.validate(), params.values(), opts)
 }
 
 // payout sends one payout call and decodes the answer. Errors come back as request gave them.

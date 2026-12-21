@@ -1,7 +1,12 @@
 package payonify
 
 import (
+	"context"
+	"iter"
+	"maps"
+	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 )
 
@@ -74,4 +79,68 @@ type List[T any] struct {
 	Data         []T           `json:"data"`
 	Paging       Paging        `json:"paging"`
 	LastResponse *LastResponse `json:"-"`
+}
+
+const allPageSize = "100"
+
+// walkAll is the shared walker behind every All method. It checks and snapshots at the call, and sends
+// nothing until the loop starts. Each range walks again from page 1.
+//
+// own holds the params' own validate() problems and values their values(). Elements are pointers into each
+// page's slice, so each is distinct.
+func walkAll[T any](c *Client, ctx context.Context, op, path string, lp ListParams, own []Problem, values url.Values, opts []RequestOption) iter.Seq2[*T, error] {
+	const forward = "All pages forward only; use List to page backward"
+	problems := slices.Clone(own)
+	if lp.Last != 0 {
+		problems = append(problems, Problem{Param: "last", Rule: forward})
+	}
+	if lp.Before != "" {
+		problems = append(problems, Problem{Param: "before", Rule: forward})
+	}
+	base := maps.Clone(values)
+	if lp.First == 0 {
+		base.Set("first", allPageSize)
+	}
+	after := lp.After
+	opts = slices.Clone(opts)
+	return func(yield func(*T, error) bool) {
+		if len(problems) > 0 {
+			yield(nil, &ValidationError{Op: op, Problems: slices.Clone(problems)})
+			return
+		}
+		q := maps.Clone(base)
+		sent := after
+		items := 0
+		for page := 1; ; page++ {
+			var out List[T]
+			last, err := c.request(ctx, op, http.MethodGet, path, q, nil, &out, opts)
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			for i := range out.Data {
+				items++
+				if !yield(&out.Data[i], nil) {
+					return
+				}
+			}
+			if !out.Paging.HasNextPage {
+				return
+			}
+			end := out.Paging.EndCursor
+			var reason PagingReason
+			switch {
+			case end == "":
+				reason = PagingCursorMissing
+			case end == sent:
+				reason = PagingCursorRepeated
+			}
+			if reason != 0 {
+				yield(nil, &PagingError{Op: op, Page: page, Items: items, Reason: reason, RequestID: last.RequestID})
+				return
+			}
+			q.Set("after", end)
+			sent = end
+		}
+	}
 }

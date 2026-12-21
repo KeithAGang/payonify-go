@@ -1,0 +1,3 @@
+payonify: Refunds.All: broken paging cursor on page 2 (after 100 items)
+  --> paging: has_next_page is true but end_cursor is null
+   = help: the items so far are valid, but Payonify sent a page that can't be followed; send the request id to Payonify support, and restart the walk later or page by hand with List

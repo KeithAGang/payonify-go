@@ -41,6 +41,7 @@ We go one section at a time. Each section breaks into small tasks. Every task is
 | `*Error` | API returned non-2xx | `Op, Method, Path, HTTPStatus, Type, Code, Message, Param, DocURL, RequestID, Attempts`, plus a `Hint` looked up from the code |
 | `*TransportError` | network failure or timeout after all retries | Says how many attempts ran. Tells apart three cases: the 30 s per-attempt timeout, the caller's ctx being cancelled, and a connection error. Wraps the cause, so `errors.Is(err, context.DeadlineExceeded)` works |
 | `*DecodeError` | 2xx response, but the body doesn't match our struct (shape drift) | Field path, expected type, a truncated snippet of the body, and the request ID |
+| `*PagingError` | an `All` walk met a page whose cursor can't be followed (section 6) | `Op, Page, Items, Reason, RequestID`; never a cursor; `errors.Is(err, ErrBrokenCursor)` |
 | Sentinels | `ErrBrokenCursor` (section 6) and `webhook.ErrInvalidConfig` / `ErrMalformedHeader` / `ErrSignatureMismatch` / `ErrOutsideTolerance` / `ErrWrongType` (section 3), matched by `*webhook.Error`'s `Is` | `errors.Is` matches through `%w` wrapping |
 
 **Two levels of detail.**
@@ -379,13 +380,47 @@ Also settled for 2.1 (Opus's defaults, told to Keith):
 
 5.1, 5.2 and 5.3 run one after another, because they share `client.go`, the golden map and `example_test.go`.
 
+## Section 6: `All()` iterators (detailed)
+
+**Settled with Keith on 2026-12-21.** Keith chose all four answers below; the rest are Opus's defaults.
+
+- **A broken cursor is a typed error** (Keith).
+  - `*PagingError{Op, Page, Items, Reason, RequestID}`, where `Page` counts from 1 and `Items` is how many items the loop has already received.
+  - `errors.Is(err, ErrBrokenCursor)` matches it through `Is`.
+  - Like the other error types, it has a one-line `Error()`, a rustc `%+v` block with a `help:` line, goldens, `LogValue`, and a no-leak test.
+  - It never prints a cursor.
+- **Forward only** (Keith).
+  - `All` refuses `Last` and `Before` with a `*ValidationError`, Op `<Service>.All`, sending nothing.
+  - `List` still pages backward by hand.
+- **Two broken states stop the walk with `ErrBrokenCursor`** (Keith):
+  - `has_next_page: true` with a null or empty `end_cursor` (`PagingCursorMissing`);
+  - an `end_cursor` equal to the `after` that was just sent (`PagingCursorRepeated`).
+  - Both checks run after that page's items reach the loop.
+- **Page size 100 when `First` is unset** (Keith). An explicit `First` is kept.
+- **Shape.**
+  - `All(ctx, params, opts...) iter.Seq2[*T, error]` on all six services: Charges, Refunds, Checkout.Sessions, Payouts, Transfers and Reversals.
+  - Pointers go to the elements of each page's slice.
+- **Iterator rules.**
+  - It is lazy: nothing is sent until the loop starts.
+  - Each `range` starts again from the params copied at the `All` call.
+  - The walk stops when `has_next_page` is false, without one more request.
+  - Any error is yielded once as `(nil, err)`, unwrapped, and the walk stops.
+  - A `break` sends nothing more.
+  - An empty page that has a new cursor is followed.
+- **Ops** are `Charges.All`, `Refunds.All`, `Checkout.Sessions.All`, `Payouts.All`, `Transfers.All` and `Reversals.All`, on every error.
+
+**Tasks:**
+
+- **6.1** `PagingError`, the shared walker and `All` on all six services, with examples.
+- **6.2** Live suite and section exit. A walk to the last page records what the last page's `paging` holds, which answers the SPEC open question.
+
 ## Sections 2 to 7 (detailed when we reach each one)
 
 2. **Charges**: detailed in "Section 2" below.
 3. **`webhook` package**: detailed in "Section 3" above (done 2026-12-20). Tolerance is tested through an unexported clock option, not synctest.
 4. **Refunds and checkout sessions**: detailed in "Section 4" above (done 2026-12-21).
 5. **Payouts, transfers (with balance) and reversals**: detailed in "Section 5" above (done 2026-12-21; not yet proven live, B2C off).
-6. **`All()` iterators** (`iter.Seq2`): includes the `ErrBrokenCursor` guard.
+6. **`All()` iterators** (`iter.Seq2`): detailed in "Section 6" above.
 7. **`payonifytest`**: test numbers and a fake server for SDK users' own tests.
 
 ## Verification (each section)

@@ -17,6 +17,7 @@ type (
 	plainConfigError     ConfigError
 	plainTransportError  TransportError
 	plainDecodeError     DecodeError
+	plainPagingError     PagingError
 )
 
 // formatErr applies the verb rules shared by all five types. plain has no methods, so %#v can't recurse.
@@ -45,6 +46,10 @@ func (e *TransportError) Format(s fmt.State, verb rune) {
 }
 func (e *DecodeError) Format(s fmt.State, verb rune) {
 	formatErr(s, verb, e, (*plainDecodeError)(e), e.block)
+}
+
+func (e *PagingError) Format(s fmt.State, verb rune) {
+	formatErr(s, verb, e, (*plainPagingError)(e), e.block)
 }
 
 // block collects the lines of a %+v view. Empty values are left out.
@@ -102,6 +107,15 @@ func (e *Error) block() string {
 		b.eq("attempts", strconv.Itoa(e.Attempts))
 	}
 	b.idemKey(e.IdempotencyKey)
+	return b.String()
+}
+
+func (e *PagingError) block() string {
+	b := block{"payonify: " + e.Op + ": broken paging cursor on page " + strconv.Itoa(e.Page) +
+		" (after " + plural(e.Items, "item") + ")"}
+	b.arrow("paging", e.Reason.String())
+	b.eq("request id", e.RequestID)
+	b.eq("help", "the items so far are valid, but Payonify sent a page that can't be followed; send the request id to Payonify support, and restart the walk later or page by hand with List")
 	return b.String()
 }
 
@@ -243,5 +257,15 @@ func (e *DecodeError) LogValue() slog.Value {
 	}
 	a.str("request_id", e.RequestID)
 	a.str("idempotency_key", e.IdempotencyKey)
+	return slog.GroupValue(a...)
+}
+
+func (e *PagingError) LogValue() slog.Value {
+	var a attrs
+	a.str("op", e.Op)
+	a.num("page", e.Page)
+	a.num("items", e.Items)
+	a.str("reason", e.Reason.String())
+	a.str("request_id", e.RequestID)
 	return slog.GroupValue(a...)
 }

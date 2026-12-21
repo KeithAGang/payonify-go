@@ -221,6 +221,47 @@ func (e *DecodeError) Error() string {
 
 func (e *DecodeError) Unwrap() error { return e.Err }
 
+// ErrBrokenCursor matches, through errors.Is, a *PagingError: an All walk stopped because Payonify sent a
+// page whose cursor can't be followed. Two states cause it: has_next_page is true but end_cursor is
+// null or empty (PagingCursorMissing), or end_cursor is the cursor that was just sent, which would loop
+// forever (PagingCursorRepeated). The items yielded before the error are valid.
+var ErrBrokenCursor = errors.New("payonify: broken paging cursor")
+
+// PagingReason says why a cursor can't be followed.
+type PagingReason int
+
+const (
+	PagingCursorMissing PagingReason = iota + 1
+	PagingCursorRepeated
+)
+
+func (r PagingReason) String() string {
+	switch r {
+	case PagingCursorMissing:
+		return "has_next_page is true but end_cursor is null"
+	case PagingCursorRepeated:
+		return "end_cursor is the cursor that was just sent"
+	}
+	return "unknown"
+}
+
+// PagingError reports an All walk that stopped on a page whose cursor can't be followed. It never holds
+// a cursor. errors.Is(err, ErrBrokenCursor) matches it.
+type PagingError struct {
+	Op        string // "Charges.All"
+	Page      int    // the page whose paging was broken, counting from 1
+	Items     int    // items already yielded to the loop, that page's included
+	Reason    PagingReason
+	RequestID string // that page's X-Request-Id
+}
+
+func (e *PagingError) Error() string {
+	return fmt.Sprintf("payonify: %s: broken cursor on page %d: %s", e.Op, e.Page, e.Reason)
+}
+
+// Is makes errors.Is(err, ErrBrokenCursor) true. There is no Unwrap.
+func (e *PagingError) Is(target error) bool { return target == ErrBrokenCursor }
+
 // IsCode reports whether err is, or wraps, an *Error with the given code.
 func IsCode(err error, code ErrorCode) bool {
 	e, ok := errors.AsType[*Error](err)

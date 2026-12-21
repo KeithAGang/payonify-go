@@ -1,0 +1,4 @@
+payonify: Charges.All: broken paging cursor on page 1 (after 1 item)
+  --> paging: end_cursor is the cursor that was just sent
+   = request id: req_def
+   = help: the items so far are valid, but Payonify sent a page that can't be followed; send the request id to Payonify support, and restart the walk later or page by hand with List

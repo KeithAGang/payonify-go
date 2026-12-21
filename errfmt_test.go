@@ -99,6 +99,13 @@ func goldenCases() map[string]error {
 			Op: "Charges.Create", Kind: TransportConnection, Attempts: 4,
 			Err: errors.New("read tcp: connection reset by peer"), IdempotencyKey: testKey,
 		},
+		"paging_cursor_missing": &PagingError{
+			Op: "Charges.All", Page: 3, Items: 250, Reason: PagingCursorMissing, RequestID: "req_abc",
+		},
+		"paging_cursor_repeated": &PagingError{
+			Op: "Charges.All", Page: 1, Items: 1, Reason: PagingCursorRepeated, RequestID: "req_def",
+		},
+		"paging_no_request_id": &PagingError{Op: "Refunds.All", Page: 2, Items: 100, Reason: PagingCursorMissing},
 		"decode_with_key": &DecodeError{
 			Op: "Charges.Create", Field: "amount", Want: "payonify.Amount", Got: "JSON string",
 			Err: errors.New("bad amount"), RequestID: "req_9", IdempotencyKey: testKey,
@@ -143,6 +150,7 @@ func verbCases() map[string]struct {
 		"ConfigError":     {configErr("base URL", "must use https", "http://x"), `Field:"base URL"`},
 		"TransportError":  {&TransportError{Op: "Op", Attempts: 2, Err: errors.New("boom")}, `Attempts:2`},
 		"DecodeError":     {&DecodeError{Op: "Op", Field: "amount", Want: "int", Got: "string"}, `Field:"amount"`},
+		"PagingError":     {&PagingError{Op: "Charges.All", Page: 2, Items: 5, Reason: PagingCursorRepeated, RequestID: "req_1"}, `Page:2`},
 	}
 }
 
@@ -199,6 +207,10 @@ func TestLogValue(t *testing.T) {
 			`err.op=Op err.kind=canceled err.attempts=2 err.cause="context canceled" err.idempotency_key=` + testKey, ""},
 		{"DecodeError with key", &DecodeError{Op: "Op", Err: errors.New("bad"), RequestID: "req_2", IdempotencyKey: testKey},
 			`err.op=Op err.cause=bad err.request_id=req_2 err.idempotency_key=` + testKey, ""},
+		{"PagingError", &PagingError{Op: "Charges.All", Page: 3, Items: 250, Reason: PagingCursorMissing, RequestID: "req_abc"},
+			`err.op=Charges.All err.page=3 err.items=250 err.reason="has_next_page is true but end_cursor is null" err.request_id=req_abc`, ""},
+		{"PagingError unknown reason", &PagingError{Op: "Op", Page: 1, Reason: PagingReason(99)},
+			`err.op=Op err.page=1 err.reason=unknown`, ""},
 		{"ConfigError", keyErr("secret key", "is invalid", "sk_xxsecret"), `err.field="secret key" err.rule="is invalid" err.got=sk_…`, ""},
 		{"TransportError", &TransportError{Op: "Op", Kind: TransportCanceled, Attempts: 2, Err: errors.New("context canceled")},
 			`err.op=Op err.kind=canceled err.attempts=2 err.cause="context canceled"`, ""},
@@ -305,4 +317,6 @@ func TestAsTypeStillWorks(t *testing.T) {
 	check("TransportError", ok)
 	_, ok = errors.AsType[*DecodeError](w(&DecodeError{}))
 	check("DecodeError", ok)
+	_, ok = errors.AsType[*PagingError](w(&PagingError{}))
+	check("PagingError", ok)
 }
