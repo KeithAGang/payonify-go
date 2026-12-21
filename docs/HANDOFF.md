@@ -105,6 +105,13 @@ This is the walk-through to give Keith at the start of a session, in this order,
 
 ## Open items waiting on Keith (or on Payonify)
 
+- **Not yet exercised live**, all covered by synthetic tests only:
+  - `ev.CheckoutSession()`, because no checkout was ever paid;
+  - refund card details;
+  - the read-after-create retry, since the window was 0 ms.
+
+  Also, when `Get` gives up after 4 GETs, the returned 404 says `Attempts: 1`, so its `%+v` understates what happened.
+- **Changed outside Section 4:** a coded `*Error` with an empty message no longer ends its one-line `Error()` with `: ` (`0be944a`).
 - **`"message":{}` on a 422:** ask team@payonify.com why (SPEC open questions). The SDK tolerates it.
 - **Known gaps from Section 3**, small and not blocking:
   - The root `DecodeError` hint and its one-line message say "response" and "request id", which reads oddly for a webhook body. Fixing it means a `DecodeError` field or a hint per op.
@@ -143,6 +150,8 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | Enums | Open sets with consts. The exception is list filters, which are **closed**, because the API answers an unknown filter value with 200 and an empty list. |
 | JSON | Only `internal/wire/wire.go` imports `encoding/json` (non-test files). Root and `webhook` go through it (Keith, 2026-12-20). |
 | Webhook verification | `*webhook.Error` with a `Kind`; tolerance 1 s to 1 h, default 5 min, symmetric, never off; any `v1` may match; signature checked before tolerance; no `http.Handler` helper, an example instead (Keith, 2026-12-20). |
+| Checkout read-after-create | `Checkout.Sessions.Get` retries a 404 only for sessions this Client created in the last 10 s (waits of 250 ms, 500 ms and 1 s). The live probe at the Section 4 exit saw no 404 window; the retry stays as a safety net (Keith, 2026-12-21). |
+| Checkout shipping | Checked exactly like a charge's shipping, because Payonify checks nothing (Keith, 2026-12-21). |
 | Webhook receiver | Our own receiver (`cmd/webhook-receiver`) behind a dashboard-managed Cloudflare tunnel on Keith's domain, run with `docker compose` (2026-12-19; replaces webhook.site). The domain stays out of the repo. |
 | Attribution | None on commits or PRs. `.claude/settings.local.json` enforces it. |
 | The gate | `scripts/check.sh`, on Go 1.26.12 through `GOTOOLCHAIN`. Steps: version check, gofmt (the 1.26 copy), vet and staticcheck (the root with `-tags integration`), `go test -race -shuffle=on` plus a coverage total (no threshold), `go mod tidy -diff`, govulncheck, for `.` and `contract`. It stops at the first failure, never reads `.env`, and has no skip paths: offline means it fails. |

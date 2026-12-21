@@ -781,7 +781,7 @@ func TestLiveCheckoutParamIndexProbe(t *testing.T) {
 		return
 	}
 	if e, ok := errors.AsType[*Error](err); ok {
-		note(t, "index probe: HTTPStatus %d, Type %q, Code %q, Param %q, Message %q, Body %q", e.HTTPStatus, e.Type, e.Code, e.Param, e.Message, e.Body)
+		note(t, "index probe: HTTPStatus %d, Type %q, Code %q, Param %q, Message %q, has unparsed body %t", e.HTTPStatus, e.Type, e.Code, e.Param, e.Message, e.Body != "")
 	} else {
 		note(t, "index probe: error of another kind: %T", err)
 	}
