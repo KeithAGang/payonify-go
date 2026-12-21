@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-21. **Section 4 (refunds and checkout sessions) is built** on branch `section-4-refunds-checkout` (tasks 4.1 to 4.5 done; 4.6's live tests written but **not yet run**). `main` holds Sections 1 to 3. The receiver and tunnel are stopped.
+Last updated: 2026-12-21. **Section 4 (refunds and checkout sessions) is complete** on branch `section-4-refunds-checkout`, not yet merged into `main`. The live suite ran with Keith's OK (21 pass, 2 skip). The receiver and tunnel are stopped.
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -84,21 +84,21 @@ This is the walk-through to give Keith at the start of a session, in this order,
 
 ## Next step
 
-1. **Ask Keith for the Section 4 live run.** It starts the webhook stack (`mkdir -p -m 700 webhooks && docker compose up -d --build`) and runs `scripts/live.sh`. That is real test-mode calls with his keys: 21 `TestLive*` tests, 9 of them new for refunds and checkout. Record the `NOTE:` lines in SPEC's "Live findings":
-   - the read-after-create 404 window;
-   - the server's array param style;
-   - the refund fee and how long a refund takes to settle;
-   - what a charge looks like after its session expires.
+1. **Ask Keith whether to merge `section-4-refunds-checkout` into `main`** (a fast-forward). Then make the branch for Section 5.
+2. **Section 5: payouts, transfers (with balance) and reversals.** Grill it with Keith first. PLAN and SPEC hold what it builds on:
+   - the reversal exactly-one-of check;
+   - the `Transfers.Get("balance")` path guard, which `pathID` already refuses;
+   - `Transfer.metadata` as a bare `type: object` (the 0.5 snag; probably a free-form map);
+   - 201 on creates;
+   - `not_found` (rather than `resource_missing`) on transfers and reversals;
+   - `ev.Payout()`, `ev.Transfer()` and `ev.Reversal()` on `decodeObject`.
 
-   Then `docker compose down`.
-2. **The Section 4 exit:**
-   - run the fuzzers;
-   - update SPEC, GLOSSARY and HANDOFF;
-   - ask about merging into `main`.
-3. Then Section 5: payouts, transfers (with balance) and reversals.
+   Note that Keith's project is standard or Relay, never both, so the live tests can only cover one of payouts and transfers.
+3. Then Sections 6 and 7, as listed in PLAN.
 
 ## Open items waiting on Keith (or on Payonify)
 
+- **`"message":{}` on a 422:** ask team@payonify.com why (SPEC open questions). The SDK tolerates it.
 - **Known gaps from Section 3**, small and not blocking:
   - The root `DecodeError` hint and its one-line message say "response" and "request id", which reads oddly for a webhook body. Fixing it means a `DecodeError` field or a hint per op.
   - `Timestamp` and `Bool` report their own decode errors, so such a `DecodeError` has no Field, Want or Got; only the cause and the snippet. This is true in root too.
@@ -203,7 +203,9 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | 4.3 Checkout params | Done, `ec80144`. Create and list params; `MarshalJSON` adds `expand` and the default `mode`. An explicit contract exception for `expand`. 13 of 13 caught. **The server's array index style is unverified**; the live probe answers it. |
 | 4.4 Checkout service | Done, `ef3b80d`. `c.Checkout.Sessions` with the read-after-create retry (250 ms, 500 ms, 1 s; IDs remembered for 10 s, capped at 1,000). 13 planted; retrying non-404 errors survived, so Opus added a test, and it is now caught. Root coverage is 99.8%. |
 | 4.5 Webhook accessors | Done, `07a7809`. `ev.Refund()` and `ev.CheckoutSession()` on a shared `decodeObject`. `webhook` coverage is 100%. |
-| 4.6 Live suite | **Written, not run** (`integration_test.go`, 9 new tests). Needs Keith's OK and the stack up. |
+| 4.6 Live suite | **Run live 2026-12-21** with Keith's OK: 21 pass; InnBucks and O'mari skipped. Findings are in SPEC, "Live findings, Section 4": the refund fee (100 gives 102), refunds settling in about 2.3 s, **no** read-after-create 404 in 3 probes (the retry stays as a safety net), array params reported unindexed (`line_items`), and `failure_code` now set on `Get`. **Bug found and fixed (`0be944a`):** a 422 with `"message":{}` lost its code, so `IsCode` and `IsInvalidParam` failed; `message` now decodes leniently, and 4 mutations were caught. 15 of 15 real captures verify, including 2 real `refund.succeeded` events, which decode strictly. |
+| Section 4 exit | Done (2026-12-21). `check.sh` passes: root 99.8%, `webhook` and `internal/wire` 100%, 98.8% in total. All four fuzzers ran 30 s clean. SPEC and GLOSSARY are updated (a checkout session creates its charge up front). |
+| Section 4 | **Complete** on `section-4-refunds-checkout`. **Not merged yet: ask Keith.** |
 | Sections 5 to 7 | Not started |
 
 Settled in the 0.2 grilling:
@@ -215,4 +217,4 @@ Settled in the 0.2 grilling:
 
 ## Prompt for a fresh session
 
-> We're continuing the payonify-go SDK (Go, repo at ~/OSC/payonify-go-sdk). Read docs/HANDOFF.md first, then docs/PLAN.md, and skim docs/SPEC.md and GLOSSARY.md. Before any new work, walk me through how the SDK runs today. Follow the "How the SDK works today" section of HANDOFF in order, pointing at the real files: trace one `c.Charges.Create` call from `payonify.New` to the decoded `*Charge`, then one webhook delivery through `webhook.ConstructEvent` to `ev.Charge()`. Keep it short and concrete, and stop after it for my questions. Then take "Next step": grill Section 4 (refunds and checkout sessions) with me before writing any brief. Be explicit about successes and failures. Don't start the docker stack or run the live suite without asking me.
+> We're continuing the payonify-go SDK (Go, repo at ~/OSC/payonify-go-sdk). Read docs/HANDOFF.md first, then docs/PLAN.md, and skim docs/SPEC.md and GLOSSARY.md. Before any new work, walk me through how the SDK runs today, following HANDOFF's "How the SDK works today" and pointing at the real files. Keep it short and stop for my questions. Then take "Next step": ask me about merging section-4-refunds-checkout into main, and grill Section 5 (payouts, transfers, reversals) with me before writing any brief. Be explicit about successes and failures. Don't start the docker stack or run the live suite without asking me.
