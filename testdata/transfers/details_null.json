@@ -1,0 +1,15 @@
+{
+  "id": "tr_nulls000000000000000001",
+  "object": "transfer",
+  "amount": {"value": 100, "currency": "usd"},
+  "net_amount": {"value": 100, "currency": "usd"},
+  "application_fee_amount": 0,
+  "description": null,
+  "metadata": null,
+  "status": "pending",
+  "destination_details": null,
+  "livemode": "false",
+  "created": 1763144400,
+  "failure_code": null,
+  "failure_message": null
+}

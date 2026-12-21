@@ -1,0 +1,8 @@
+{
+  "object": "balance",
+  "livemode": "false",
+  "balances": [
+    {"provider": "ecocash", "currency": "usd", "available": 12000, "pending": 3000, "reserved": 0},
+    {"provider": "ecocash", "currency": "zwg", "available": 450000, "pending": 0, "reserved": 2500}
+  ]
+}

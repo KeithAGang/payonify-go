@@ -1,0 +1,12 @@
+payonify: Transfers.Create: 4 invalid params, request not sent
+  --> param: amount
+   = rule: must be at least 1
+   = got: 0
+   = help: amounts are in minor units: 100 is 1.00
+  --> param: currency
+   = rule: is required
+  --> param: application_fee_amount
+   = rule: must be at least 0
+   = got: -1
+  --> param: destination
+   = rule: is required

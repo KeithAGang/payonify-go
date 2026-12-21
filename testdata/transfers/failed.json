@@ -1,0 +1,24 @@
+{
+  "id": "tr_failed00000000000000001",
+  "object": "transfer",
+  "amount": {"value": 2500, "currency": "usd"},
+  "net_amount": {"value": 2500, "currency": "usd"},
+  "application_fee_amount": 0,
+  "description": null,
+  "metadata": null,
+  "status": "failed",
+  "destination_details": {
+    "type": "mobile_money",
+    "mobile_money": {
+      "brand": "EcoCash",
+      "reference": null,
+      "recipient_number": "772111113",
+      "recipient_name": null,
+      "network": "Econet"
+    }
+  },
+  "livemode": "false",
+  "created": 1763144300,
+  "failure_code": "gateway_error",
+  "failure_message": "The provider could not complete the transfer"
+}

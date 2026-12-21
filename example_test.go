@@ -241,3 +241,53 @@ func ExamplePayoutService_Create() {
 	// John Doe active
 	// po_123 pending 5000 usd
 }
+
+// A Relay merchant checks the balance, then pays a seller and keeps a commission. The key comes from your own
+// transfer ID: a second Create with a different key pays the seller again.
+func ExampleTransferService_Create() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"id":"tr_123","object":"transfer","status":"pending","amount":{"value":5000,"currency":"usd"},`+
+			`"net_amount":{"value":5000,"currency":"usd"},"application_fee_amount":500}`)
+	}))
+	defer srv.Close()
+	c, err := payonify.New("pk_test_example", "sk_test_example", payonify.WithBaseURL(srv.URL))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	tr, err := c.Transfers.Create(context.Background(), &payonify.TransferCreateParams{
+		Amount: 5000, Currency: payonify.CurrencyUSD, ApplicationFeeAmount: 500, Description: "Driver payout - trip 8841",
+		Destination: payonify.EcoCashDestination("0772 111 111"),
+	}, payonify.WithIdempotencyKey("transfer-8841"))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(tr.ID, tr.Status, tr.NetAmount.Value, tr.ApplicationFeeAmount)
+	// Output: tr_123 pending 5000 500
+}
+
+// Balance shows what you can transfer now (available), what is still held (pending) and what is set aside for
+// transfers in flight (reserved), for each provider and currency.
+func ExampleTransferService_Balance() {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"object":"balance","livemode":"false","balances":[`+
+			`{"provider":"ecocash","currency":"usd","available":12000,"pending":3000,"reserved":0}]}`)
+	}))
+	defer srv.Close()
+	c, err := payonify.New("pk_test_example", "sk_test_example", payonify.WithBaseURL(srv.URL))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	b, err := c.Transfers.Balance(context.Background())
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, p := range b.Balances {
+		fmt.Println(p.Provider, p.Currency, p.Available, p.Pending, p.Reserved)
+	}
+	// Output: ecocash usd 12000 3000 0
+}

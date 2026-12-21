@@ -57,10 +57,11 @@ func (c config) Format(s fmt.State, _ rune) { Client{cfg: &c}.Format(s, 'v') }
 // Client is the front door to the API. It holds the config behind a pointer and the resource services,
 // and it prints without the keys. A Client and its services are safe for concurrent use.
 type Client struct {
-	cfg     *config
-	Charges *ChargeService
-	Refunds *RefundService
-	Payouts *PayoutService
+	cfg       *config
+	Charges   *ChargeService
+	Refunds   *RefundService
+	Payouts   *PayoutService
+	Transfers *TransferService
 	// Checkout holds the hosted checkout calls.
 	Checkout CheckoutService
 }
@@ -97,6 +98,7 @@ func New(publishableKey, secretKey string, opts ...Option) (*Client, error) {
 	c.Charges = &ChargeService{c: c}
 	c.Refunds = &RefundService{c: c}
 	c.Payouts = &PayoutService{c: c}
+	c.Transfers = &TransferService{c: c}
 	c.Checkout.Sessions = &CheckoutSessionService{c: c, recent: newRecentSessions()}
 	return c, nil
 }

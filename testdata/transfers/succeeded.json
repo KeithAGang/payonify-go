@@ -1,0 +1,24 @@
+{
+  "id": "tr_succeeded0000000000000001",
+  "object": "transfer",
+  "amount": {"value": 5000, "currency": "zwg"},
+  "net_amount": {"value": 4700, "currency": "zwg"},
+  "application_fee_amount": 500,
+  "description": "Driver payout - trip 8842",
+  "metadata": null,
+  "status": "succeeded",
+  "destination_details": {
+    "type": "mobile_money",
+    "mobile_money": {
+      "brand": "EcoCash",
+      "reference": "MS260628.1203.C56125",
+      "recipient_number": "772111111",
+      "recipient_name": "John Doe",
+      "network": "Econet"
+    }
+  },
+  "livemode": "false",
+  "created": 1763144200,
+  "failure_code": null,
+  "failure_message": null
+}

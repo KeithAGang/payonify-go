@@ -1,0 +1,24 @@
+{
+  "id": "tr_pending000000000000000001",
+  "object": "transfer",
+  "amount": {"value": 5000, "currency": "usd"},
+  "net_amount": {"value": 5000, "currency": "usd"},
+  "application_fee_amount": 500,
+  "description": "Driver payout - trip 8841",
+  "metadata": null,
+  "status": "pending",
+  "destination_details": {
+    "type": "mobile_money",
+    "mobile_money": {
+      "brand": "EcoCash",
+      "reference": null,
+      "recipient_number": "772111111",
+      "recipient_name": null,
+      "network": "Econet"
+    }
+  },
+  "livemode": "false",
+  "created": 1763144144,
+  "failure_code": null,
+  "failure_message": null
+}
