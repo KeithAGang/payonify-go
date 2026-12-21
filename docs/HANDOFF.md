@@ -1,6 +1,6 @@
 # Handoff: payonify-go
 
-Last updated: 2026-12-21. **Section 6 (`All()` iterators) is complete on branch `section-6-iterators`**, and proven live on charges. It is not merged yet. Section 5 is merged into `main` but **isn't proven live: B2C isn't enabled on Keith's test project.** The receiver and tunnel are stopped.
+Last updated: 2026-12-21. **Section 6 (`All()` iterators) is complete and merged into `main`** (fast-forward to `ad3799b`, Keith's OK), and proven live on charges. Section 5 is merged into `main` but **isn't proven live: B2C isn't enabled on Keith's test project.** The receiver and tunnel are stopped.
 
 Read this file first in every new session. It is the single source of truth for where the work stands. Update it at the end of every task.
 
@@ -103,7 +103,7 @@ This is the walk-through to give Keith at the start of a session, in this order,
 
 ## Next step
 
-1. **Ask Keith about merging `section-6-iterators` into `main`** (a fast-forward).
+1. **Make the branch for Section 7** (`section-7-payonifytest`) from `main`.
 2. **Keith asks team@payonify.com to enable B2C** on the test project, and whether it is standard or Relay. Then re-run `scripts/live.sh` with his OK: the 10 Section 5 tests and the three B2C rows of `TestLiveAllOtherServices` stop skipping.
 3. Then Section 7 (`payonifytest`): make its branch from `main`, and grill it with Keith first.
 
@@ -240,7 +240,7 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 | Section 6 grilling | Done (2026-12-21). Keith chose: a typed `*PagingError`; forward only; also stop on a repeated cursor; 100 per page by default. The rest are in PLAN, "Section 6". |
 | 6.1 `All()` iterators | Done (2026-12-21, `19d0745`). Brief: `docs/tasks/6.1-all-iterators.md`. 21 of 21 planted faults caught. The advisor fixed three gaps in the brief before it went out: the cancel test's contradiction, cloning the query for each range, and exact query checks. |
 | 6.2 Live `All()` | **Run 2026-12-21** with Keith's OK, read-only, filtered to up to yesterday. `All()` matched `List` on 6 charges. The last page, reached through two cursors, is a clean end (`has_next_page: false`, non-null `end_cursor`), so the SPEC question is answered. Refunds and sessions had no items up to yesterday; the B2C rows skip. |
-| Section 6 | **Complete**, on `section-6-iterators`, not merged. |
+| Section 6 | **Complete** and merged into `main` (fast-forward to `ad3799b`, 2026-12-21, Keith's OK). |
 | Section 7 | Not started |
 
 Settled in the 0.2 grilling:
@@ -252,4 +252,4 @@ Settled in the 0.2 grilling:
 
 ## Prompt for a fresh session
 
-> We're continuing the payonify-go SDK (Go, repo at ~/OSC/payonify-go-sdk). Read docs/HANDOFF.md first, then docs/PLAN.md, and skim docs/SPEC.md and GLOSSARY.md. Before any new work, walk me through how the SDK runs today, following HANDOFF's "How the SDK works today" and pointing at the real files. Keep it short and stop for my questions. Then take "Next step": ask me about merging section-6-iterators into main, and grill Section 7 (payonifytest) with me before writing any brief. Be explicit about successes and failures. Don't start the docker stack or run the live suite without asking me.
+> We're continuing the payonify-go SDK (Go, repo at ~/OSC/payonify-go-sdk). Read docs/HANDOFF.md first, then docs/PLAN.md, and skim docs/SPEC.md and GLOSSARY.md. Before any new work, walk me through how the SDK runs today, following HANDOFF's "How the SDK works today" and pointing at the real files. Keep it short and stop for my questions. Then take "Next step": grill Section 7 (payonifytest) with me before writing any brief. Be explicit about successes and failures. Don't start the docker stack or run the live suite without asking me.
