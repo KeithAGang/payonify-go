@@ -1,9 +1,289 @@
 # payonify-go
 
-A Go SDK for the [Payonify](https://docs.payonify.com) payments API (EcoCash, OneMoney, InnBucks, O'mari and cards in Zimbabwe).
+An unofficial Go SDK for the [Payonify](https://docs.payonify.com) payments API. It takes payments in Zimbabwe through EcoCash, OneMoney, InnBucks, O'mari and cards, and pays out to EcoCash.
 
-**Status: pre-release (v0), not yet tagged.** Charges, refunds, checkout sessions, payouts, transfers, reversals, `All()` paging, the `webhook` package and the `payonifytest` fakes are built and tested. Payouts, transfers and reversals aren't proven against Payonify yet. Anything here may change without notice until v1.0.0.
+> **Status: pre-release (v0), not yet tagged.** All 24 endpoints and all 13 webhook events are implemented, but several haven't been proven against the real API. Read [Limitations](#limitations) before you use this with real money. The API may change in any release before v1.0.0.
+
+- Charges, refunds, checkout sessions, payouts, Relay transfers and reversals
+- Webhook signature checks and typed events
+- Safe retries: every POST carries an idempotency key
+- Errors that say what is wrong and how to fix it
+- A fake server and signed webhooks for your own tests
+- Standard library only, no dependencies
+
+**Know Go and Payonify, or have a Payonify project with payouts, InnBucks or O'mari enabled? [Your help would make a real difference.](#help-wanted)**
+
+## Install
+
+You need Go 1.26 or newer.
+
+```
+go get github.com/keithgang/payonify-go
+```
+
+## Before your first call
+
+1. Get your test keys (`pk_test_…` and `sk_test_…`) from the Payonify dashboard.
+2. **Set a webhook URL on your Payonify project.** Without one, Payonify refuses every request with a 422 `invalid_webhook`.
+3. Load the keys from the environment. Never put them in source code.
+
+## Take a payment
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	"github.com/keithgang/payonify-go"
+)
+
+func main() {
+	c, err := payonify.New(os.Getenv("PAYONIFY_PK"), os.Getenv("PAYONIFY_SK"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	ch, err := c.Charges.Create(context.Background(), &payonify.ChargeCreateParams{
+		Amount:        1000, // minor units: 1000 is $10.00
+		Currency:      payonify.CurrencyUSD,
+		Source:        payonify.SourceWeb,
+		PaymentMethod: payonify.EcoCash("0771 111 111"), // a test number that succeeds
+		Confirm:       true,
+	}, payonify.WithIdempotencyKey("order-1042"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(ch.ID, ch.Status) // the status is now requires_authorization
+}
+```
+
+The charge isn't paid yet: the customer still has to approve it on their phone. The final result arrives as a [webhook](#handle-webhooks).
+
+- **Money is always an `int64` in minor units.** `1000` is $10.00.
+- **Phone numbers** can be written as `0771111111`, `+263 77 111 1111` or `771111111`.
+- **Other providers:** use `payonify.OneMoney(number)`, `payonify.InnBucks()` or `payonify.Omari(number)`.
+- **Cards** go through a checkout session.
+
+### Don't charge twice
+
+Make the idempotency key from your own order ID, and reuse it whenever you retry the same payment. The SDK already reuses one key for the retries inside a single call. Two separate calls without your own key are two payments.
+
+If you didn't pass a key and the call failed, the error's `IdempotencyKey` field holds the one that was sent.
+
+## Send the customer to a checkout page
+
+```go
+s, err := c.Checkout.Sessions.Create(ctx, &payonify.CheckoutSessionCreateParams{
+	LineItems:  []payonify.LineItemParams{{Name: "T-shirt", UnitAmount: 1500, Quantity: 2}},
+	Currency:   payonify.CurrencyUSD,
+	SuccessURL: "https://shop.example/thanks?session={CHECKOUT_SESSION_ID}",
+	CancelURL:  "https://shop.example/cart",
+}, payonify.WithIdempotencyKey("order-1042"))
+if err != nil {
+	return err
+}
+fmt.Println(s.URL) // redirect the customer here
+```
+
+## Handle webhooks
+
+`ConstructEvent` checks the signature and the age of a delivery before it decodes anything.
+
+```go
+func handleWebhook(w http.ResponseWriter, r *http.Request) {
+	// The signature covers the raw bytes, so don't decode and re-encode the body.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+		return
+	}
+	ev, err := webhook.ConstructEvent(body, r.Header.Get(webhook.SignatureHeader), os.Getenv("PAYONIFY_WEBHOOK_SECRET"))
+	if err != nil {
+		if _, ok := errors.AsType[*webhook.Error](err); ok {
+			w.WriteHeader(http.StatusBadRequest) // not a genuine delivery
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError) // Payonify will retry
+		return
+	}
+
+	switch ev.Type {
+	case webhook.EventChargeSucceeded:
+		ch, err := ev.Charge()
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		// Payonify can deliver the same event twice, so record ev.ID with your own update.
+		if err := markPaid(ev.ID, ch.ID); err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+	}
+	w.WriteHeader(http.StatusOK)
+}
+```
+
+Answer within 3 seconds, and queue any slow work. Payonify never retries a 4xx, so return 400 only for a bad signature and a 5xx when your own code fails.
+
+## List and page
+
+`All` fetches the next page only when the loop needs it.
+
+```go
+params := &payonify.ChargeListParams{
+	Status:    payonify.ChargeStatusSucceeded,
+	StartDate: payonify.DateOf(time.Now().AddDate(0, 0, -7)),
+}
+for ch, err := range c.Charges.All(ctx, params) {
+	if err != nil {
+		return err
+	}
+	fmt.Println(ch.ID, ch.Amount.Value, ch.Amount.Currency)
+}
+```
+
+Refunds, checkout sessions, payouts, transfers and reversals work the same way. Use `List` to fetch one page yourself.
+
+## Refunds
+
+```go
+re, err := c.Refunds.Create(ctx, &payonify.RefundCreateParams{Charge: "ch_123", Reason: "duplicate order"})
+if err != nil {
+	return err
+}
+fmt.Println(re.ID, re.Status, re.Amount.Value)
+```
+
+A refund returns everything the customer paid, fee included, so it can be more than the charge.
+
+## Payouts
+
+> Payouts, transfers and reversals have never succeeded against the real API. See [Limitations](#limitations).
+
+```go
+dest := payonify.EcoCashDestination("0772 111 111")
+who, err := c.Payouts.ValidateRecipient(ctx, dest)
+if err != nil {
+	return err
+}
+fmt.Println(who.Recipient.FirstName, who.Recipient.LastName) // check that this is the right person
+
+p, err := c.Payouts.Create(ctx, &payonify.PayoutCreateParams{
+	Amount:      5000,
+	Currency:    payonify.CurrencyUSD,
+	Description: "Monthly salary",
+	Destination: dest,
+}, payonify.WithIdempotencyKey("payout-7731"))
+if err != nil {
+	return err
+}
+fmt.Println(p.ID, p.Status)
+```
+
+## Errors
+
+Print an error normally for one line, or with `%+v` for the full report:
+
+```go
+if e, ok := errors.AsType[*payonify.Error](err); ok {
+	if payonify.IsCode(e, payonify.CodeInsufficientFunds) {
+		return errTopUp
+	}
+	log.Printf("%+v", e)
+}
+```
+
+| Type | Meaning |
+| --- | --- |
+| `*ConfigError` | `New` was given bad keys or a bad option |
+| `*ValidationError` | The request is wrong. Nothing was sent. |
+| `*Error` | Payonify refused the request |
+| `*TransportError` | The network failed. **The payment may still have gone through**, so retry with the same idempotency key. |
+| `*DecodeError` | Payonify's answer couldn't be read. After a POST, treat it like a `*TransportError`. |
+| `*PagingError` | `All` was given a page it can't follow. The items so far are valid. |
+
+Your secret key never appears in an error or a log line.
+
+## Test your own code
+
+`payonifytest` gives you a fake Payonify that answers with whatever you script:
+
+```go
+func TestCheckout(t *testing.T) {
+	srv := payonifytest.NewServer(t)
+	srv.On("POST", "/v1/charges").Reply(201, &payonify.Charge{ID: "ch_1", Status: payonify.ChargeStatusRequiresAuthorization})
+
+	if err := takePayment(srv.Client(), "order-1042"); err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.Requests()[0].IdempotencyKey; got != "order-1042" {
+		t.Errorf("idempotency key = %q", got)
+	}
+}
+```
+
+It can also sign webhooks for your handler (`NewWebhookRequest`), and it names Payonify's test phone numbers (`EcoCashChargeSucceeds` and others). It doesn't enforce Payonify's rules, so a passing test shows only that your code handles the answers you scripted.
+
+## Limitations
+
+**What has run against Payonify's test mode.** Nothing has been run with live keys.
+
+| Feature | Test mode |
+| --- | --- |
+| EcoCash and OneMoney charges | Proven |
+| Confirm, cancel, get, list and page charges | Proven |
+| EcoCash refunds | Proven |
+| Checkout sessions: create, get, list and expire | Proven |
+| Webhooks: `charge.succeeded`, `charge.failed`, `refund.succeeded` | Proven on 26 real deliveries |
+| A paid checkout and its webhooks | **Not proven** |
+| Card payments and card refunds | **Not proven** |
+| InnBucks and O'mari charges | **Not proven**: not enabled on the test project |
+| Payouts, transfers, balance and reversals | **Not proven**: every call got a 403, as the test project can't pay out |
+| All other webhook events | **Not proven** |
+
+The unproven parts are tested against the [OpenAPI spec](api/openapi.yaml) and made-up responses only.
+
+**Known gaps in the SDK**
+
+- When `Checkout.Sessions.Get` gives up on a session you have just created, the error says `Attempts: 1` even though it tried 4 times.
+- Refund metadata is limited to 5 keys, although Payonify's spec sets no limit there.
+- If a webhook body can't be decoded, the error calls it a "response".
+
+**Where Payonify is unclear**
+
+- The spec contradicts itself on whether confirming an O'mari charge needs the mobile number. The SDK sends only the OTP, as the spec's example does.
+- A second refund of the same charge is usually refused, but once it was accepted without creating a new refund. Don't treat a success there as a second refund.
+
+**Not covered:** settlements, payment links and bulk payouts, because Payonify has no public API for them.
+
+## Help wanted
+
+I'm looking for Go developers, especially in Zimbabwe, to try this and review it. The most useful things you can do:
+
+1. **Run the unproven parts.** If your Payonify test project has payouts, Relay transfers, InnBucks or O'mari enabled, run the live tests and tell me what broke.
+2. **Pay a test checkout**, by card if you can, and check that the webhook decodes.
+3. **Review the money paths:** [`send.go`](send.go) (retries and idempotency), [`webhook/verify.go`](webhook/verify.go) (signatures) and [`charge_service.go`](charge_service.go).
+4. **Build something small with it** and tell me where the API is awkward. It's much easier to change before v1.0.0.
+
+**Never put keys, webhook secrets or customer details in an issue or a pull request.**
+
+To run the checks (no Payonify account needed, but it downloads tools):
+
+```
+scripts/check.sh
+```
+
+To run the live tests, put `PAYONIFY_TEST_PK` and `PAYONIFY_TEST_SK` in a `.env` file, set a webhook URL on the project, then run the script below. It creates real test-mode charges and refunds, and refuses live keys.
+
+```
+scripts/live.sh
+```
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). This project isn't affiliated with or endorsed by Payonify.
