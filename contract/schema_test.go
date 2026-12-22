@@ -526,7 +526,7 @@ func TestPropertiesAndAdditionalStillUnsupported(t *testing.T) {
 	}
 }
 
-// transferFixture copies Transfer's fields. Task 5.2 writes the real type.
+// transferFixture copies Transfer's fields.
 type transferFixture struct {
 	ID                   string         `json:"id"`
 	Object               string         `json:"object"`

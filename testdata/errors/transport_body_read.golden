@@ -1,0 +1,4 @@
+payonify: Charges.Create: connection failed after 3 attempts
+   = cause: reading the HTTP 200 response (request id req_r): unexpected EOF
+   = idempotency key: 8e03978e-40d5-43e8-bc93-6894a57f9324 (pass it to WithIdempotencyKey to retry safely)
+   = help: check network access to api.payonify.com

@@ -3,7 +3,9 @@ package payonify
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -20,7 +22,11 @@ type step struct {
 	retryAfter string
 	body       string
 	err        error
-	block      bool // wait for the request context to end, then return its error
+	block      bool // wait for the request context to end, then return its error, or err if it is set
+	reqID      string
+	readErr    error  // the body returns this after body
+	stall      bool   // after body, the body waits for the request context to end
+	onEOF      func() // runs as the last bytes of the body are read
 }
 
 func ok() step                      { return step{status: 200, body: `{"id":"ch_1","amount":100}`} }
@@ -73,6 +79,9 @@ func (f *fakeDoer) Do(req *http.Request) (*http.Response, error) {
 	switch {
 	case s.block:
 		<-req.Context().Done()
+		if s.err != nil {
+			return nil, s.err
+		}
 		return nil, req.Context().Err()
 	case s.err != nil:
 		return nil, s.err
@@ -81,7 +90,26 @@ func (f *fakeDoer) Do(req *http.Request) (*http.Response, error) {
 	if s.retryAfter != "" {
 		h.Set("Retry-After", s.retryAfter)
 	}
-	tb := &fakeBody{Reader: strings.NewReader(s.body)}
+	if s.reqID != "" {
+		h.Set("X-Request-Id", s.reqID)
+	}
+	var r io.Reader = strings.NewReader(s.body)
+	switch {
+	case s.readErr != nil:
+		r = &failingReader{data: s.body, err: s.readErr}
+	case s.stall:
+		ctx := req.Context()
+		r = io.MultiReader(r, readerFunc(func([]byte) (int, error) {
+			<-ctx.Done()
+			return 0, ctx.Err()
+		}))
+	case s.onEOF != nil:
+		r = readerFunc(func(p []byte) (int, error) {
+			s.onEOF()
+			return copy(p, s.body), io.EOF
+		})
+	}
+	tb := &fakeBody{Reader: r}
 	f.mu.Lock()
 	f.resps = append(f.resps, tb)
 	f.mu.Unlock()
@@ -639,5 +667,236 @@ func TestDoOverTheWire(t *testing.T) {
 	}
 	if out.ID != "ch_1" || out.Amount != 100 {
 		t.Errorf("out = %+v", out)
+	}
+}
+
+func cutBody(code int) step {
+	return step{status: code, body: `{"id":`, reqID: "req_r", readErr: io.ErrUnexpectedEOF}
+}
+
+func stalled() step { return step{status: 200, body: `{"id":`, stall: true} }
+
+func TestDoBodyReadFailureIsRetried(t *testing.T) {
+	for _, code := range []int{200, 422} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFake(t, cutBody(code), ok())
+				c := newTestClient(t, f, &jit{zero: true})
+				var out chargeOut
+				if _, err := post(t, c, context.Background(), &out); err != nil {
+					t.Fatal(err)
+				}
+				if f.attempts() != 2 || out.ID != "ch_1" {
+					t.Fatalf("attempts = %d, out = %+v", f.attempts(), out)
+				}
+				k0 := f.reqs[0].Header.Get("Idempotency-Key")
+				if k0 == "" || k0 != f.reqs[1].Header.Get("Idempotency-Key") {
+					t.Errorf("Idempotency-Key differs or empty: %q", k0)
+				}
+				if f.bodies[0] == "" || f.bodies[0] != f.bodies[1] {
+					t.Errorf("bodies differ or empty: %q", f.bodies)
+				}
+				f.assertClosedOnce(t)
+			})
+		})
+	}
+}
+
+func TestDoBodyReadFailureEveryTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake(t, cutBody(200), cutBody(200), cutBody(200))
+		c := newTestClient(t, f, &jit{zero: true})
+		_, err := c.Charges.Create(context.Background(), &ChargeCreateParams{Amount: 100, Currency: CurrencyUSD, Source: SourcePOS})
+		e := asTransport(t, err)
+		if e.Kind != TransportConnection || e.Attempts != 3 || !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Errorf("kind=%v Attempts=%d err=%v", e.Kind, e.Attempts, err)
+		}
+		want := "payonify: Charges.Create: connection failed after 3 attempts: reading the HTTP 200 response (request id req_r): unexpected EOF"
+		if err.Error() != want {
+			t.Errorf("got  %s\nwant %s", err, want)
+		}
+		if e.IdempotencyKey == "" || e.IdempotencyKey != f.reqs[0].Header.Get("Idempotency-Key") {
+			t.Errorf("IdempotencyKey = %q, sent %q", e.IdempotencyKey, f.reqs[0].Header.Get("Idempotency-Key"))
+		}
+		var de *DecodeError
+		var ae *Error
+		var re *bodyReadError
+		if errors.As(err, &de) || errors.As(err, &ae) || errors.As(err, &re) {
+			t.Errorf("err chain holds %v %v %v", de, ae, re)
+		}
+		f.assertClosedOnce(t)
+	})
+}
+
+func TestDoBodyReadFailureWithoutRequestID(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake(t, step{status: 503, readErr: io.ErrUnexpectedEOF})
+		c := newTestClient(t, f, &jit{}, WithMaxRetries(0))
+		_, err := post(t, c, context.Background(), nil)
+		want := "reading the HTTP 503 response: unexpected EOF"
+		if got := asTransport(t, err).Err.Error(); got != want {
+			t.Errorf("Err = %q, want %q", got, want)
+		}
+		f.assertClosedOnce(t)
+	})
+}
+
+func TestDoBodyStall(t *testing.T) {
+	cases := []struct {
+		name     string
+		ctx      func() (context.Context, context.CancelFunc)
+		kind     TransportKind
+		is       error
+		attempts int
+		total    time.Duration
+	}{
+		{"attempt timeout", func() (context.Context, context.CancelFunc) {
+			return context.WithCancel(context.Background())
+		}, TransportAttemptTimeout, context.DeadlineExceeded, 3, 3 * time.Second},
+		{"caller cancels", func() (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(context.Background())
+			time.AfterFunc(500*time.Millisecond, cancel)
+			return ctx, cancel
+		}, TransportCanceled, context.Canceled, 1, 500 * time.Millisecond},
+		{"caller deadline", func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), 500*time.Millisecond)
+		}, TransportCanceled, context.DeadlineExceeded, 1, 500 * time.Millisecond},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFake(t, stalled(), stalled(), stalled())
+				c := newTestClient(t, f, &jit{zero: true}, WithAttemptTimeout(time.Second))
+				ctx, cancel := tc.ctx()
+				defer cancel()
+				_, err := post(t, c, ctx, nil)
+				e := asTransport(t, err)
+				if e.Kind != tc.kind || e.Attempts != tc.attempts || f.attempts() != tc.attempts || !errors.Is(err, tc.is) {
+					t.Errorf("kind=%v Attempts=%d sent=%d err=%v", e.Kind, e.Attempts, f.attempts(), err)
+				}
+				if !strings.HasPrefix(e.Err.Error(), "reading the HTTP 200 response: ") {
+					t.Errorf("Err = %q", e.Err)
+				}
+				if got := time.Since(f.start); got != tc.total {
+					t.Errorf("total time = %v, want %v", got, tc.total)
+				}
+				f.assertClosedOnce(t)
+			})
+		})
+	}
+}
+
+func TestDoBodyReadFailureHonoursRetryAfter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := cutBody(429)
+		s.retryAfter = "7"
+		f := newFake(t, s, ok())
+		c := newTestClient(t, f, &jit{})
+		if _, err := post(t, c, context.Background(), nil); err != nil {
+			t.Fatal(err)
+		}
+		eqDurations(t, "attempt times", f.times, []time.Duration{0, 7 * time.Second})
+		f.assertClosedOnce(t)
+	})
+}
+
+func TestDoCompleteBodyThenCancelStaysDecodeError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		f := newFake(t, step{status: 200, body: `{"id": 5}`, onEOF: cancel})
+		c := newTestClient(t, f, &jit{zero: true})
+		var out chargeOut
+		_, err := post(t, c, ctx, &out)
+		var de *DecodeError
+		if !errors.As(err, &de) {
+			t.Fatalf("want *DecodeError, got %T: %v", err, err)
+		}
+		if ctx.Err() == nil || f.attempts() != 1 {
+			t.Errorf("ctx.Err = %v, attempts = %d", ctx.Err(), f.attempts())
+		}
+		f.assertClosedOnce(t)
+	})
+}
+
+type netErr struct{ timeout bool }
+
+func (e *netErr) Error() string   { return "net broke" }
+func (e *netErr) Timeout() bool   { return e.timeout }
+func (e *netErr) Temporary() bool { return false }
+
+func TestDoNetErrorKind(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		timeout bool
+		kind    TransportKind
+	}{{"timeout", true, TransportAttemptTimeout}, {"no timeout", false, TransportConnection}} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ne := &netErr{tc.timeout}
+				wrapped := fmt.Errorf("Post: %w", ne)
+				f := newFake(t, fail(wrapped), fail(wrapped), fail(wrapped))
+				c := newTestClient(t, f, &jit{zero: true})
+				_, err := post(t, c, context.Background(), nil)
+				e := asTransport(t, err)
+				var got *netErr
+				if e.Kind != tc.kind || e.Attempts != 3 || e.Err != wrapped || !errors.As(err, &got) || got != ne {
+					t.Errorf("kind=%v Attempts=%d err=%v", e.Kind, e.Attempts, err)
+				}
+			})
+		})
+	}
+}
+
+// Some transports hide the deadline behind an error of their own. The attempt's context still says why.
+func TestDoAttemptTimeoutHiddenByTransport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake(t, step{block: true, err: errors.New("stream closed")})
+		c := newTestClient(t, f, &jit{}, WithAttemptTimeout(time.Second), WithMaxRetries(0))
+		_, err := post(t, c, context.Background(), nil)
+		if e := asTransport(t, err); e.Kind != TransportAttemptTimeout || e.Err != context.DeadlineExceeded {
+			t.Errorf("kind=%v err=%v", e.Kind, err)
+		}
+	})
+}
+
+func TestDoBodyCutOverTheWire(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		_, _ = io.WriteString(w, `{"id":`)
+	}))
+	defer srv.Close()
+	c := testClient(t, WithBaseURL(srv.URL), WithMaxRetries(0))
+	_, err := post(t, c, context.Background(), new(chargeOut))
+	e := asTransport(t, err)
+	if e.Kind != TransportConnection || e.Attempts != 1 || !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("kind=%v Attempts=%d err=%v", e.Kind, e.Attempts, err)
+	}
+}
+
+func TestDoHTTPClientTimeoutOverTheWire(t *testing.T) {
+	for name, headersFirst := range map[string]bool{"before the headers": false, "in the body": true} {
+		t.Run(name, func(t *testing.T) {
+			release := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if headersFirst {
+					_ = http.NewResponseController(w).Flush()
+				}
+				select {
+				case <-r.Context().Done():
+				case <-release:
+				}
+			}))
+			defer srv.Close()
+			defer close(release)
+			c := testClient(t, WithBaseURL(srv.URL), WithMaxRetries(0),
+				WithHTTPClient(&http.Client{Timeout: 100 * time.Millisecond}))
+			_, err := post(t, c, context.Background(), nil)
+			e := asTransport(t, err)
+			var ne net.Error
+			if e.Kind != TransportAttemptTimeout || e.Attempts != 1 || !errors.As(err, &ne) || !ne.Timeout() {
+				t.Errorf("kind=%v Attempts=%d err=%v", e.Kind, e.Attempts, err)
+			}
+		})
 	}
 }

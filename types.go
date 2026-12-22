@@ -6,8 +6,9 @@ import (
 	"time"
 )
 
-// Currency is the API's currency code. It is an open set: unknown values decode fine
-// and the SDK never checks them.
+// Currency is the API's currency code. It is an open set in requests and responses: the SDK passes an
+// unknown value through. List filters are the exception and take only usd or zwg, because Payonify
+// answers an unknown filter value with an empty list instead of an error.
 type Currency string
 
 const (
@@ -22,7 +23,8 @@ type Amount struct {
 	Currency Currency `json:"currency"`
 }
 
-// Bool is the Mode flag (livemode). The API sends it as the string "true" or "false".
+// Bool is a true/false value that the API sends as the string "true" or "false", such as Livemode and
+// Paid. It works directly in an if; use bool(x) where a plain bool is needed.
 type Bool bool
 
 // UnmarshalJSON accepts "true", "false", true and false. null leaves b unchanged.

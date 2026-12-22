@@ -51,13 +51,7 @@ func (s *ReversalService) List(ctx context.Context, params *ReversalListParams, 
 	if err := refuse(op, params.validate()); err != nil {
 		return nil, err
 	}
-	var out List[Reversal]
-	last, err := s.c.request(ctx, op, http.MethodGet, "/reversals", params.values(), nil, &out, opts)
-	if err != nil {
-		return nil, err
-	}
-	out.LastResponse = last
-	return &out, nil
+	return listPage[Reversal](s.c, ctx, op, "/reversals", params.values(), opts)
 }
 
 // All walks every reversal forward, newest first, and fetches the next page only when the loop needs it. It

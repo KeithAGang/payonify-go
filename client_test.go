@@ -2,6 +2,7 @@ package payonify
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -180,7 +181,7 @@ func TestNewKeyErrors(t *testing.T) {
 
 func TestOptions(t *testing.T) {
 	const p = "payonify: New: "
-	const baseRule = "must be an https URL with no query, fragment or user info (plain http only for localhost)"
+	const baseRule = "must be an https URL with no query, fragment or user info (plain http only for localhost, or for a mock server when using test keys)"
 	baseErr := func(raw string) string { return fmt.Sprintf("%sbase URL %s, got %q", p, baseRule, raw) }
 
 	t.Run("base URL", func(t *testing.T) {
@@ -198,9 +199,9 @@ func TestOptions(t *testing.T) {
 			}
 		}
 		for _, raw := range []string{
-			"ftp://x", "http://example.com", "https://a.com?x=1", "https://a.com#f",
+			"ftp://x", "https://a.com?x=1", "https://a.com#f",
 			"https://u:p@a.com", "https://", "::bad", "https://a.com?", "https://a.com#",
-			"http://localhost.evil.com", "http://127.0.0.1.evil.com", "https://user@a.com",
+			"https://user@a.com",
 		} {
 			c, err := New(testPK, testSK, WithBaseURL(raw))
 			if err == nil || c != nil {
@@ -213,6 +214,48 @@ func TestOptions(t *testing.T) {
 			ce := asConfigErr(t, err)
 			if ce.Field != "base URL" || ce.Rule != baseRule || ce.Got != raw {
 				t.Errorf("WithBaseURL(%q) fields = %+v", raw, *ce)
+			}
+		}
+	})
+
+	mocks := []string{
+		"http://mock:8080", "http://mock.ci.svc.cluster.local", "http://10.0.0.5:8080", "http://notpayonify.com",
+	}
+	payonifys := []string{
+		"http://api.payonify.com", "http://API.Payonify.com", "http://api.payonify.com.", "http://payonify.com",
+	}
+	refused := func(t *testing.T, pk, sk, raw string) {
+		t.Helper()
+		c, err := New(pk, sk, WithBaseURL(raw))
+		if err == nil || c != nil {
+			t.Errorf("WithBaseURL(%q): want an error and a nil client, got %v, %v", raw, c, err)
+			return
+		}
+		if err.Error() != baseErr(raw) {
+			t.Errorf("WithBaseURL(%q)\n got: %s\nwant: %s", raw, err.Error(), baseErr(raw))
+		}
+	}
+
+	t.Run("plain http with test keys", func(t *testing.T) {
+		for _, raw := range mocks {
+			if c := mustNew(t, WithBaseURL(raw)); c.cfg.baseURL != raw {
+				t.Errorf("WithBaseURL(%q) = %q", raw, c.cfg.baseURL)
+			}
+		}
+		for _, raw := range payonifys {
+			refused(t, testPK, testSK, raw)
+		}
+	})
+
+	t.Run("plain http with live keys", func(t *testing.T) {
+		for _, raw := range append(append([]string{
+			"http://example.com", "http://localhost.evil.com", "http://127.0.0.1.evil.com",
+		}, mocks...), payonifys...) {
+			refused(t, livePK, liveSK, raw)
+		}
+		for _, raw := range []string{"http://localhost", "http://127.0.0.1:8080", "http://[::1]:9", "https://a.com"} {
+			if _, err := New(livePK, liveSK, WithBaseURL(raw)); err != nil {
+				t.Errorf("WithBaseURL(%q): %v", raw, err)
 			}
 		}
 	})
@@ -522,5 +565,25 @@ func TestNewErrorsNeverLeakKeys(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNewSkipsNilOptions(t *testing.T) {
+	c := mustNew(t, nil, WithMaxRetries(7), nil, WithAttemptTimeout(5*time.Second), nil)
+	if c.cfg.maxRetries != 7 || c.cfg.attemptTimeout != 5*time.Second {
+		t.Errorf("maxRetries=%d attemptTimeout=%v", c.cfg.maxRetries, c.cfg.attemptTimeout)
+	}
+}
+
+func TestCallSkipsNilRequestOptions(t *testing.T) {
+	ctx := context.Background()
+	f := serve(t, 200, `{"id":"ch_1"}`)
+	c := svcClient(t, f)
+	if _, err := c.Charges.Get(ctx, "ch_1", nil); err != nil {
+		t.Fatal(err)
+	}
+	k := mustCall(t, c, "POST", "/charges", nil, nil, nil, WithIdempotencyKey("key-1"), nil)
+	if k.idemKey != "key-1" {
+		t.Errorf("idemKey = %q", k.idemKey)
 	}
 }

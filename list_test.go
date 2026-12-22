@@ -1,6 +1,8 @@
 package payonify
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -113,5 +115,25 @@ func TestListDecodeIgnoresLastResponseKey(t *testing.T) {
 	}
 	if l.Data == nil || len(l.Data) != 0 {
 		t.Errorf("Data = %#v, want empty non-nil", l.Data)
+	}
+}
+
+// A list is a GET, so an Idempotency-Key is refused. That also proves each List passes its options on.
+func TestListPassesOptions(t *testing.T) {
+	ctx := context.Background()
+	key := WithIdempotencyKey("key-1")
+	c := testClient(t, WithHTTPClient(newFake(t)))
+	calls := map[string]func() error{
+		"charges":   func() error { _, err := c.Charges.List(ctx, nil, key); return err },
+		"refunds":   func() error { _, err := c.Refunds.List(ctx, nil, key); return err },
+		"sessions":  func() error { _, err := c.Checkout.Sessions.List(ctx, nil, key); return err },
+		"payouts":   func() error { _, err := c.Payouts.List(ctx, nil, key); return err },
+		"transfers": func() error { _, err := c.Transfers.List(ctx, nil, key); return err },
+		"reversals": func() error { _, err := c.Reversals.List(ctx, nil, key); return err },
+	}
+	for name, call := range calls {
+		if _, ok := errors.AsType[*ValidationError](call()); !ok {
+			t.Errorf("%s: want a *ValidationError", name)
+		}
 	}
 }

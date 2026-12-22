@@ -47,7 +47,9 @@ func (s *CheckoutSessionService) Create(ctx context.Context, params *CheckoutSes
 
 // Get fetches one session (GET /v1/checkout/sessions/{id}). Payonify saves a new session in the background,
 // so a 404 for a session this Client created in the last 10 seconds is retried after 250 ms, 500 ms and 1 s;
-// every other 404 comes back at once.
+// every other 404 comes back at once. Only the *Client that created the session does this. When one server
+// creates the session and another serves the success page, the second gets the 404 at once and should
+// retry it itself.
 func (s *CheckoutSessionService) Get(ctx context.Context, id string, opts ...RequestOption) (*CheckoutSession, error) {
 	const op = "Checkout.Sessions.Get"
 	eid, idProblems := pathID("id", prefixCheckoutSession, id)
@@ -55,16 +57,23 @@ func (s *CheckoutSessionService) Get(ctx context.Context, id string, opts ...Req
 		return nil, err
 	}
 	path := "/checkout/sessions/" + eid
-	tries := 1
-	for {
+	sent := 0 // GET requests sent, over all rounds
+	for round := 0; ; round++ {
 		out, err := s.send(ctx, op, http.MethodGet, path, nil, nil, opts)
-		if err == nil || !IsNotFound(err) || tries > len(getRetryWaits) || !s.recent.has(id) {
+		switch e := err.(type) {
+		case *Error:
+			sent += e.Attempts
+			e.Attempts = sent
+		case *TransportError:
+			sent += e.Attempts
+			e.Attempts = sent
+		}
+		if err == nil || !IsNotFound(err) || round >= len(getRetryWaits) || !s.recent.has(id) {
 			return out, err
 		}
-		if serr := sleep(ctx, getRetryWaits[tries-1]); serr != nil {
-			return nil, &TransportError{Op: op, Kind: TransportCanceled, Attempts: tries, Err: serr}
+		if serr := sleep(ctx, getRetryWaits[round]); serr != nil {
+			return nil, &TransportError{Op: op, Kind: TransportCanceled, Attempts: sent, Err: serr}
 		}
-		tries++
 	}
 }
 
@@ -77,13 +86,7 @@ func (s *CheckoutSessionService) List(ctx context.Context, params *CheckoutSessi
 	if err := refuse(op, params.validate()); err != nil {
 		return nil, err
 	}
-	var out List[CheckoutSession]
-	last, err := s.c.request(ctx, op, http.MethodGet, "/checkout/sessions", params.values(), nil, &out, opts)
-	if err != nil {
-		return nil, err
-	}
-	out.LastResponse = last
-	return &out, nil
+	return listPage[CheckoutSession](s.c, ctx, op, "/checkout/sessions", params.values(), opts)
 }
 
 // All walks every checkout session forward, newest first, and fetches the next page only when the loop needs it. It

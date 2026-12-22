@@ -18,10 +18,9 @@ func TestRefundCreateParamsValidate(t *testing.T) {
 		{"missing charge", RefundCreateParams{}, []Problem{{Param: "charge", Rule: "is required"}}},
 		{"wrong prefix", RefundCreateParams{Charge: "re_123"}, []Problem{{Param: "charge", Rule: "must start with ch_", Got: `"re_123"`}}},
 		{"bare prefix", RefundCreateParams{Charge: "ch_"}, []Problem{{Param: "charge", Rule: "must have characters after ch_", Got: `"ch_"`}}},
-		{"six metadata keys", RefundCreateParams{Charge: "ch_abc", Metadata: Metadata{"a": "1", "b": "2", "c": "3", "d": "4", "e": "5", "f": "6"}},
-			[]Problem{{Param: "metadata", Rule: "must have at most 5 keys", Got: "6 keys"}}},
+		{"six metadata keys", RefundCreateParams{Charge: "ch_abc", Metadata: Metadata{"a": "1", "b": "2", "c": "3", "d": "4", "e": "5", "f": "6"}}, nil},
 		{"both together", RefundCreateParams{Metadata: Metadata{"a": "1", "b": "2", "c": "3", "d": "4", "e": "5", "f": "6"}},
-			[]Problem{{Param: "charge", Rule: "is required"}, {Param: "metadata", Rule: "must have at most 5 keys", Got: "6 keys"}}},
+			[]Problem{{Param: "charge", Rule: "is required"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) { problemsEqual(t, tt.p.validate(), tt.want) })

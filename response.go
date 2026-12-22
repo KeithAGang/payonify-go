@@ -2,6 +2,7 @@ package payonify
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 )
@@ -25,7 +26,7 @@ func readResponse(k *call, resp *http.Response, out any) (*LastResponse, error) 
 	id := resp.Header.Get("X-Request-Id")
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
 	if err != nil {
-		return nil, &DecodeError{Op: k.op, RequestID: id, Err: err}
+		return nil, &bodyReadError{status: resp.StatusCode, requestID: id, err: err}
 	}
 	tooBig := len(body) > maxBodyBytes
 	if tooBig {
@@ -50,3 +51,22 @@ func readResponse(k *call, resp *http.Response, out any) (*LastResponse, error) 
 	}
 	return last, nil
 }
+
+// bodyReadError is a response whose body didn't arrive in full. attempt turns it into a
+// *TransportError, so callers never see it.
+type bodyReadError struct {
+	status    int
+	requestID string
+	err       error
+}
+
+// reading says which response was being read.
+func (e *bodyReadError) reading() string {
+	s := fmt.Sprintf("reading the HTTP %d response", e.status)
+	if e.requestID != "" {
+		s += " (request id " + e.requestID + ")"
+	}
+	return s
+}
+
+func (e *bodyReadError) Error() string { return e.reading() + ": " + e.err.Error() }

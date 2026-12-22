@@ -229,9 +229,8 @@ func TestConstructEventDecodeErrors(t *testing.T) {
 	}{
 		{"not json", []byte("not json"), "", "", "", true, true},
 		{"array", []byte("[]"), "", "a JSON object (the event envelope)", "JSON array", true, true},
-		{"empty object", []byte("{}"), "id", "a string starting with evt_", "nothing", true, true},
-		{"wrong prefix", replaced(t, f, `"evt_test_0001"`, `"ch_1"`), "id", "a string starting with evt_", "another prefix", true, true},
-		{"empty id", replaced(t, f, `"evt_test_0001"`, `""`), "id", "a string starting with evt_", "nothing", true, true},
+		{"empty object", []byte("{}"), "id", "a non-empty string", "nothing", true, true},
+		{"empty id", replaced(t, f, `"evt_test_0001"`, `""`), "id", "a non-empty string", "nothing", true, true},
 		{"no type", replaced(t, f, `"type": "charge.failed",`, ``), "type", "a non-empty string", "nothing", true, true},
 		{"empty type", replaced(t, f, `"charge.failed"`, `""`), "type", "a non-empty string", "nothing", true, true},
 		{"no data", canaryBody(`"id":"evt_1","type":"charge.failed"`), "data.object", "a JSON object", "nothing", true, true},
@@ -239,7 +238,7 @@ func TestConstructEventDecodeErrors(t *testing.T) {
 		{"object null", canaryBody(`"id":"evt_1","type":"charge.failed","data":{"object":null}`), "data.object", "a JSON object", "null", true, true},
 		{"object array", canaryBody(`"id":"evt_1","type":"charge.failed","data":{"object":[1]}`), "data.object", "a JSON object", "another JSON type", true, true},
 		{"object string", canaryBody(`"id":"evt_1","type":"charge.failed","data":{"object":"x"}`), "data.object", "a JSON object", "another JSON type", true, true},
-		{"id before type", canaryBody(`"type":"","data":{}`), "id", "a string starting with evt_", "nothing", true, true},
+		{"id before type", canaryBody(`"type":"","data":{}`), "id", "a non-empty string", "nothing", true, true},
 		{"type before data", canaryBody(`"id":"evt_1","type":""`), "type", "a non-empty string", "nothing", true, true},
 		{"created string", replaced(t, f, `"created": 1797708483`, `"created": "yesterday"`), "", "", "", true, true},
 		{"livemode yes", replaced(t, f, `"livemode": "false",
@@ -274,6 +273,18 @@ func TestConstructEventDecodeErrors(t *testing.T) {
 	}
 }
 
+// Payonify may change its id prefix, and a signed event must not be lost when it does.
+func TestConstructEventAnyIDPrefix(t *testing.T) {
+	b := replaced(t, "charge_failed.json", `"evt_test_0001"`, `"ch_1"`)
+	ev, err := ConstructEvent(b, signBody(b), testSecret, at(testTime()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.ID != "ch_1" {
+		t.Errorf("ID = %q", ev.ID)
+	}
+}
+
 // noCanary checks every output form of err for the client secret canary and for an id echo.
 func noCanary(t *testing.T, err error) {
 	t.Helper()
@@ -292,7 +303,7 @@ func noCanary(t *testing.T, err error) {
 }
 
 func TestDecodeErrorNeverEchoesID(t *testing.T) {
-	b := replaced(t, "charge_failed.json", `"evt_test_0001"`, `"ch_IDCANARY"`)
+	b := []byte(`{"id":"ch_IDCANARY","data":{}}`) // no type, so it is refused
 	_, err := ConstructEvent(b, signBody(b), testSecret, at(testTime()))
 	de, ok := errors.AsType[*payonify.DecodeError](err)
 	if !ok {

@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-// This suite talks to Payonify's real test mode. Run it with scripts/live.sh, and only with Keith's OK.
+// This suite talks to Payonify's real test mode. Run it with scripts/live.sh, and only against your own test project.
 // liveKeys refuses anything but test keys.
 
 var (
@@ -49,7 +49,7 @@ func liveClient(t *testing.T) *Client {
 		defer cancel()
 		if _, err := c.Charges.List(ctx, &ChargeListParams{ListParams: ListParams{First: 1}}); err != nil {
 			if IsCode(err, CodeInvalidWebhook) {
-				liveErr = "set the webhook URL on the Payonify test project first (PLAN 0.6)"
+				liveErr = "set the webhook URL on the Payonify test project first"
 			} else {
 				liveErr = "first call failed: " + err.Error()
 			}
@@ -457,7 +457,7 @@ func TestLiveNotFound(t *testing.T) {
 	note(t, "not found: status %d, code %s, type %s", e.HTTPStatus, e.Code, e.Type)
 }
 
-// ---- Task 4.6: refunds and checkout sessions ----
+// ---- refunds and checkout sessions ----
 
 // rawGet GETs path through c.request into a json.RawMessage, bypassing the services (and their retries).
 func rawGet(t *testing.T, c *Client, path string, q url.Values) (json.RawMessage, error) {
@@ -825,7 +825,7 @@ func TestLiveCheckoutList(t *testing.T) {
 	strictDecode(t, "checkout list page", raw, new(List[CheckoutSession]))
 }
 
-// ---- Task 5.5: payouts, transfers and reversals ----
+// ---- payouts, transfers and reversals ----
 
 var (
 	kindOnce sync.Once

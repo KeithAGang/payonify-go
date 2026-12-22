@@ -92,13 +92,7 @@ func (s *ChargeService) List(ctx context.Context, params *ChargeListParams, opts
 	if err := refuse(op, params.validate()); err != nil {
 		return nil, err
 	}
-	var out List[Charge]
-	last, err := s.c.request(ctx, op, http.MethodGet, "/charges", params.values(), nil, &out, opts)
-	if err != nil {
-		return nil, err
-	}
-	out.LastResponse = last
-	return &out, nil
+	return listPage[Charge](s.c, ctx, op, "/charges", params.values(), opts)
 }
 
 // All walks every charge forward, newest first, and fetches the next page only when the loop needs it. It

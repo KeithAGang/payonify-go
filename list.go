@@ -83,6 +83,17 @@ type List[T any] struct {
 
 const allPageSize = "100"
 
+// listPage fetches one page and decodes it. Errors come back as request gave them.
+func listPage[T any](c *Client, ctx context.Context, op, path string, values url.Values, opts []RequestOption) (*List[T], error) {
+	var out List[T]
+	last, err := c.request(ctx, op, http.MethodGet, path, values, nil, &out, opts)
+	if err != nil {
+		return nil, err
+	}
+	out.LastResponse = last
+	return &out, nil
+}
+
 // walkAll is the shared walker behind every All method. It checks and snapshots at the call, and sends
 // nothing until the loop starts. Each range walks again from page 1.
 //

@@ -3,6 +3,8 @@ package payonify
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -88,25 +90,35 @@ func (c *Client) attempt(ctx context.Context, k *call, out any) outcome {
 		err = errors.New("payonify: the HTTP client returned no response and no error")
 	}
 	if err != nil {
-		te := &TransportError{Op: k.op, Kind: TransportConnection, Err: err}
-		switch {
-		case ctx.Err() != nil:
-			te.Kind, te.Err = TransportCanceled, ctx.Err()
-			return outcome{err: te}
-		case actx.Err() == context.DeadlineExceeded:
-			te.Kind, te.Err = TransportAttemptTimeout, context.DeadlineExceeded
-		}
-		return outcome{err: te, retry: true}
+		kind, cause := classifyFailure(ctx, actx, err)
+		return outcome{err: &TransportError{Op: k.op, Kind: kind, Err: cause}, retry: kind != TransportCanceled}
 	}
 	// The body is read under actx, so readResponse runs before cancel.
 	last, err := readResponse(k, resp, out)
-	if ctx.Err() != nil && err != nil {
-		var de *DecodeError
-		if errors.As(err, &de) {
-			return outcome{err: &TransportError{Op: k.op, Kind: TransportCanceled, Err: ctx.Err()}}
-		}
+	o := outcome{last: last, err: err, retry: retryableStatus(resp.StatusCode), retryAfter: resp.Header.Get("Retry-After")}
+	if re, ok := errors.AsType[*bodyReadError](err); ok {
+		// Whatever the status, an answer that didn't arrive is retried: the same Idempotency-Key makes
+		// Payonify send its saved response.
+		kind, cause := classifyFailure(ctx, actx, re.err)
+		o.err = &TransportError{Op: k.op, Kind: kind, Err: fmt.Errorf("%s: %w", re.reading(), cause)}
+		o.retry = kind != TransportCanceled
 	}
-	return outcome{last: last, err: err, retry: retryableStatus(resp.StatusCode), retryAfter: resp.Header.Get("Retry-After")}
+	return o
+}
+
+// classifyFailure says why a request or the reading of its answer failed, and gives the cause to report.
+// ctx is the caller's context and actx the attempt's.
+func classifyFailure(ctx, actx context.Context, err error) (TransportKind, error) {
+	switch {
+	case ctx.Err() != nil:
+		return TransportCanceled, ctx.Err()
+	case actx.Err() == context.DeadlineExceeded:
+		return TransportAttemptTimeout, context.DeadlineExceeded
+	}
+	if ne, ok := errors.AsType[net.Error](err); ok && ne.Timeout() {
+		return TransportAttemptTimeout, err
+	}
+	return TransportConnection, err
 }
 
 // waitFor returns how long to wait before retry number r (0 for the first). It reports false when the

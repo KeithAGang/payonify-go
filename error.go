@@ -157,7 +157,7 @@ func (l *lenientString) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// TransportKind says why a request never got an API answer.
+// TransportKind says why a request got no API answer, or only part of one.
 type TransportKind int
 
 const (
@@ -176,7 +176,7 @@ func (k TransportKind) String() string {
 	return "connection failed"
 }
 
-// TransportError reports a request that failed before the API answered.
+// TransportError reports a request that failed before the API answered, or whose answer didn't arrive in full.
 type TransportError struct {
 	Op       string
 	Kind     TransportKind

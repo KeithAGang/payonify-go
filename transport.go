@@ -63,6 +63,9 @@ func (c *Client) newCall(op, method, path string, query url.Values, params any, 
 	}
 	var o requestOptions
 	for _, opt := range opts {
+		if opt == nil {
+			continue
+		}
 		opt(&o)
 	}
 	k := &call{op: op, method: method, path: path, query: query}

@@ -24,7 +24,7 @@ type RefundListParams struct {
 
 func (p RefundCreateParams) validate() []Problem {
 	_, out := pathID("charge", prefixCharge, p.Charge)
-	return append(out, p.Metadata.validate("metadata")...)
+	return out
 }
 
 var refundStatusFilters = []RefundStatus{RefundStatusProcessing, RefundStatusSucceeded, RefundStatusFailed}

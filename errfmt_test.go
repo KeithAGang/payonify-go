@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -78,6 +79,10 @@ func goldenCases() map[string]error {
 		"api_error_hinted": newAPIError("Charges.Create", "POST", "/v1/charges", 401,
 			http.Header{"X-Request-Id": []string{"req_77"}},
 			[]byte(`{"error":{"type":"authentication_error","code":"ip_not_allowed","message":"IP not allowed","param":null,"doc_url":"https://docs.payonify.example/errors#ip_not_allowed"}}`)),
+		"transport_body_read": &TransportError{
+			Op: "Charges.Create", Kind: TransportConnection, Attempts: 3, IdempotencyKey: testKey,
+			Err: fmt.Errorf("reading the HTTP 200 response (request id req_r): %w", io.ErrUnexpectedEOF),
+		},
 		"transport_canceled": &TransportError{
 			Op: "Charges.Get", Kind: TransportCanceled, Attempts: 2, Err: errors.New("context canceled"),
 		},

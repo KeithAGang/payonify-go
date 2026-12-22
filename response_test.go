@@ -331,23 +331,22 @@ func TestReadResponseBodyCap(t *testing.T) {
 
 func TestReadResponseReadError(t *testing.T) {
 	boom := errors.New("connection reset")
-	resp, tb := fakeResp(200, reqIDHeader("req_r"), &failingReader{data: `{"id":`, err: boom})
-	last, err := readResponse(testCall, resp, new(chargeT))
-	if last != nil {
-		t.Errorf("last = %+v, want nil", last)
-	}
-	e, ok := errors.AsType[*DecodeError](err)
-	if !ok {
-		t.Fatalf("err = %T %v, want *DecodeError", err, err)
-	}
-	if !errors.Is(err, boom) || e.Err != boom {
-		t.Errorf("err does not wrap the read error: %#v", e)
-	}
-	if e.Op != "Charges.Create" || e.RequestID != "req_r" {
-		t.Errorf("Op=%q RequestID=%q", e.Op, e.RequestID)
-	}
-	if tb.closes != 1 {
-		t.Errorf("closes = %d, want 1", tb.closes)
+	for _, status := range []int{200, 422} {
+		resp, tb := fakeResp(status, reqIDHeader("req_r"), &failingReader{data: `{"id":`, err: boom})
+		last, err := readResponse(testCall, resp, new(chargeT))
+		if last != nil {
+			t.Errorf("last = %+v, want nil", last)
+		}
+		e, ok := errors.AsType[*bodyReadError](err)
+		if !ok {
+			t.Fatalf("err = %T %v, want *bodyReadError", err, err)
+		}
+		if e.err != boom || e.status != status || e.requestID != "req_r" {
+			t.Errorf("got %#v", e)
+		}
+		if tb.closes != 1 {
+			t.Errorf("closes = %d, want 1", tb.closes)
+		}
 	}
 }
 

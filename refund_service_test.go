@@ -261,3 +261,15 @@ func TestRefundsGetEscapesID(t *testing.T) {
 		t.Errorf("escaped path = %q, want /v1/refunds/re_a%%2Fb", s.escaped)
 	}
 }
+
+func TestRefundCreateSendsSixMetadataKeys(t *testing.T) {
+	f := serve(t, 200, `{"id":"re_1"}`)
+	c := svcClient(t, f)
+	_, err := c.Refunds.Create(context.Background(), &RefundCreateParams{
+		Charge: "ch_1", Metadata: Metadata{"a": "1", "b": "2", "c": "3", "d": "4", "e": "5", "f": "6"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jsonEq(t, f.only(t).body, `{"charge":"ch_1","metadata":{"a":"1","b":"2","c":"3","d":"4","e":"5","f":"6"}}`)
+}

@@ -73,13 +73,7 @@ func (s *TransferService) List(ctx context.Context, params *TransferListParams, 
 	if err := refuse(op, params.validate()); err != nil {
 		return nil, err
 	}
-	var out List[Transfer]
-	last, err := s.c.request(ctx, op, http.MethodGet, "/transfers", params.values(), nil, &out, opts)
-	if err != nil {
-		return nil, err
-	}
-	out.LastResponse = last
-	return &out, nil
+	return listPage[Transfer](s.c, ctx, op, "/transfers", params.values(), opts)
 }
 
 // All walks every transfer forward, newest first, and fetches the next page only when the loop needs it. It

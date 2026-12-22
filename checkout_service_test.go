@@ -80,7 +80,7 @@ func TestCheckoutGetEveryTryNotFound(t *testing.T) {
 			t.Fatalf("got %v, err %v", got, err)
 		}
 		e := asAPI(t, err)
-		if e.Op != "Checkout.Sessions.Get" || e.Attempts != 1 {
+		if e.Op != "Checkout.Sessions.Get" || e.Attempts != 4 {
 			t.Errorf("Op=%q Attempts=%d", e.Op, e.Attempts)
 		}
 		if f.attempts() != 5 {
@@ -104,6 +104,9 @@ func TestCheckoutGetUnknownIDNotRetried(t *testing.T) {
 		}
 		if f.attempts() != 1 || time.Since(f.start) != 0 {
 			t.Errorf("requests = %d after %v, want 1 after 0", f.attempts(), time.Since(f.start))
+		}
+		if e := asAPI(t, err); e.Attempts != 1 {
+			t.Errorf("Attempts = %d, want 1", e.Attempts)
 		}
 	})
 }
@@ -567,4 +570,50 @@ func TestCheckoutGetOtherErrorsNotLooped(t *testing.T) {
 			t.Errorf("requests = %d, want 2 (create, one GET)", f.attempts())
 		}
 	})
+}
+
+// Attempts counts every GET sent, over all the rounds that a 404 starts.
+func TestCheckoutGetCountsEveryGet(t *testing.T) {
+	down := errors.New("connection reset")
+	tests := []struct {
+		name     string
+		gets     []step
+		cancelAt time.Duration // 0 for never
+		attempts int
+	}{
+		{"404 then 500s", []step{notFound(), st(500), st(500), st(500)}, 0, 4},
+		{"404 then no connection", []step{notFound(), fail(down), fail(down), fail(down)}, 0, 4},
+		{"canceled in the second wait", []step{notFound(), notFound()}, 400 * time.Millisecond, 2},
+		{"500, 404, canceled in the wait", []step{st(500), notFound()}, 100 * time.Millisecond, 2},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFake(t, append([]step{sessStep("cs_1")}, tc.gets...)...)
+				c := newTestClient(t, f, &jit{zero: true})
+				if _, err := c.Checkout.Sessions.Create(context.Background(), goodCheckoutParams()); err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				if tc.cancelAt != 0 {
+					time.AfterFunc(tc.cancelAt, cancel)
+				}
+				got, err := c.Checkout.Sessions.Get(ctx, "cs_1")
+				if got != nil || err == nil {
+					t.Fatalf("got %v err %v", got, err)
+				}
+				var attempts int
+				switch e := err.(type) {
+				case *Error:
+					attempts = e.Attempts
+				case *TransportError:
+					attempts = e.Attempts
+				}
+				if attempts != tc.attempts || f.attempts() != tc.attempts+1 {
+					t.Errorf("Attempts = %d, GETs = %d, want %d: %v", attempts, f.attempts()-1, tc.attempts, err)
+				}
+			})
+		})
+	}
 }

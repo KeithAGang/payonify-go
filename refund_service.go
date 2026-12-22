@@ -51,13 +51,7 @@ func (s *RefundService) List(ctx context.Context, params *RefundListParams, opts
 	if err := refuse(op, params.validate()); err != nil {
 		return nil, err
 	}
-	var out List[Refund]
-	last, err := s.c.request(ctx, op, http.MethodGet, "/refunds", params.values(), nil, &out, opts)
-	if err != nil {
-		return nil, err
-	}
-	out.LastResponse = last
-	return &out, nil
+	return listPage[Refund](s.c, ctx, op, "/refunds", params.values(), opts)
 }
 
 // All walks every refund forward, newest first, and fetches the next page only when the loop needs it. It

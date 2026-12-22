@@ -1,6 +1,6 @@
 package payonify
 
-// Tests for the paths the Section 1 coverage review found untested.
+// Tests for the paths that coverage showed were untested.
 
 import (
 	"context"

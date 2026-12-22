@@ -91,6 +91,9 @@ func New(publishableKey, secretKey string, opts ...Option) (*Client, error) {
 		cfg.mode = ModeLive
 	}
 	for _, o := range opts {
+		if o == nil {
+			continue
+		}
 		if err := o(cfg); err != nil {
 			return nil, err
 		}
@@ -145,7 +148,10 @@ func hasKeyBody(k string, prefixes ...string) bool {
 // Mode reports whether the client uses test or live keys.
 func (c *Client) Mode() Mode { return c.cfg.mode }
 
-// WithBaseURL sets the API address. It must be https, or http for localhost only (for httptest).
+// WithBaseURL sets the API address. It must be https. Plain http is allowed for localhost (for httptest),
+// and with test keys also for a mock server on another host, but never for payonify.com or its
+// subdomains. Live keys are stricter because keys travel in a header, and a live key sent over plain
+// http could be read on the way and used to move real money.
 func WithBaseURL(raw string) Option {
 	return func(c *config) error {
 		u, err := url.Parse(raw)
@@ -155,15 +161,21 @@ func WithBaseURL(raw string) Option {
 			case "localhost", "127.0.0.1", "::1":
 				ok = u.Scheme == "https" || u.Scheme == "http"
 			default:
-				ok = u.Scheme == "https"
+				ok = u.Scheme == "https" || u.Scheme == "http" && c.mode == ModeTest && !isPayonifyHost(u.Hostname())
 			}
 		}
 		if !ok {
-			return configErr("base URL", "must be an https URL with no query, fragment or user info (plain http only for localhost)", raw)
+			return configErr("base URL", "must be an https URL with no query, fragment or user info (plain http only for localhost, or for a mock server when using test keys)", raw)
 		}
 		c.baseURL = strings.TrimRight(raw, "/")
 		return nil
 	}
+}
+
+// isPayonifyHost reports whether host is payonify.com or one of its subdomains.
+func isPayonifyHost(host string) bool {
+	h := strings.TrimRight(strings.ToLower(host), ".")
+	return h == "payonify.com" || strings.HasSuffix(h, ".payonify.com")
 }
 
 // WithHTTPClient sets what the client sends requests with.

@@ -80,12 +80,9 @@ func ConstructEvent(body []byte, header, secret string, opts ...Option) (*Event,
 	missing := func(field, want, got, why string) error {
 		return &payonify.DecodeError{Op: op, Field: field, Want: want, Got: got, Snippet: wire.Snippet(body), Err: errors.New(why)}
 	}
-	const wantID = "a string starting with evt_"
 	switch {
 	case env.ID == "":
-		return nil, missing("id", wantID, "nothing", "id is missing or empty")
-	case !strings.HasPrefix(env.ID, "evt_"):
-		return nil, missing("id", wantID, "another prefix", "id has the wrong prefix")
+		return nil, missing("id", "a non-empty string", "nothing", "id is missing or empty")
 	case env.Type == "":
 		return nil, missing("type", "a non-empty string", "nothing", "type is missing or empty")
 	}
