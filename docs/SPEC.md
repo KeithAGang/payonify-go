@@ -45,7 +45,7 @@ Every request goes to `https://api.payonify.com/v1` over HTTP Basic auth, with t
 | Idempotency | `Idempotency-Key` on every POST. A replay returns the saved status and body, errors included, and ignores changed params. Keys never expire. The spec scopes them to the project; the idempotency page says the API key | Auto-generate a UUID per POST when the caller gives none, and reuse it on retries |
 | Errors | Body is `{"error":{type, code, message, param?, doc_url}}`. `param` is a dot path such as `shipping.address`. Types by status: `invalid_request_error` 400/404/422, `authentication_error` 401/403, `api_error` 500, `gateway_error` 502, `provider_unavailable` 503. The errors page also lists `idempotency_error`, `authentication_error` and `rate_limit_error` | One `*Error` type with the HTTP status and `x-request-id`; treat `type` as an open set |
 | Pagination | `first`+`after` forward, `last`+`before` backward, 1–100 per page (default 10); `limit`/`offset` are ignored. Results are newest first. Response `paging` = `has_previous_page`, `has_next_page`, `start_cursor` and `end_cursor` (both nullable), `page_size`. Cursors last about 24 h | Generic iterator; stop with an error if `has_next_page` is true but `end_cursor` is null |
-| Filters | `status`, `currency`, `start_date`, `end_date` (`YYYY-MM-DD`, inclusive, read as UTC+2). Bad values are not rejected: unknown enums give an empty list, bad dates are silently dropped | Typed enums plus a date type, so a list can never silently come back unfiltered |
+| Filters | `status`, `currency`, `start_date`, `end_date` (`YYYY-MM-DD`, read as UTC+2). Both are documented as inclusive, but `end_date` leaves its day out (live, 2026-12-22). Bad values are not rejected: unknown enums give an empty list, bad dates are silently dropped | Typed enums plus a date type, so a list can never silently come back unfiltered |
 | Rate limits | 600 req/min live and 120 req/min test, per project, plus an unspecified per-IP burst limit. 429 has type `rate_limit_error` and code `rate_limit_exceeded`; over the per-minute limit it sends `Retry-After` in seconds | Honour `Retry-After`; otherwise exponential backoff |
 | Limits | 10 MB body, 30 s server timeout | Default per-attempt timeout of 30 s |
 | Error codes | The OpenAPI examples have 38 codes, and the errors page adds others, such as payment outcomes (`payment_declined`, `incorrect_pin`, `otp_expired`) and provider faults. Nine more can only come from a payment link's own page | Constants for all but those nine; `code` stays an open set, and a charge's `failure_code` may hold one |
@@ -273,6 +273,14 @@ The three read-only `All()` tests ran filtered to charges created up to yesterda
 - **Refunds and checkout sessions** had no items up to yesterday, so only their empty walk is proven live.
 - **Payouts, transfers and reversals:** `All()` gets 403 `payment_type_not_allowed` on the first page (B2C is off), and the tests skip.
 
+### Live findings (test mode, 2026-12-22)
+
+`scripts/live.sh`: 24 tests passed, none failed, and 12 were skipped (B2C, InnBucks and O'mari are still not enabled).
+
+- **`end_date` leaves its day out.** The filtering page and the OpenAPI file say it is included. With `end_date=2026-12-21`, `Refunds` gave no items although 5 refunds were created that day (UTC+2), and `Charges` gave only the 8 from earlier days. So a range that starts and ends on the same day is probably always empty. The SDK sends the date unchanged: adding a day would return too much if Payonify fixes this. Not checked for payouts, transfers and reversals.
+- **A repeat refund** was refused with 422 `charge_already_refunded`, as in most earlier runs.
+- **Captures:** 35 of 35 real deliveries verify (23 `charge.succeeded`, 5 `charge.failed`, 7 `refund.succeeded`).
+
 ## Webhooks
 
 Payonify sends 13 event types to your project’s webhook URL, signed with HMAC-SHA256. For every `async` call in the catalogue, the webhook is the only source of the final status.
@@ -373,6 +381,7 @@ The OpenAPI file closed the schema gaps: payment-method shapes, the O’mari OTP
 - [x] Is `failure_code` ever set on `Charges.Get`? On 2026-12-19 it stayed `""` even 10 s after `failed`. On 2026-12-21 it was `payment_failed` on first sight, so Payonify seems to have fixed it. The webhook carries it too.
 - [ ] Enable B2C on the test project so that payouts, transfers and reversals can be tested live. Is the project standard or Relay? Ask team@payonify.com.
 - [ ] A repeat refund with a fresh key was answered once with a 2xx and twice with 422 `charge_already_refunded`. Which is intended, and does the 2xx return the existing refund? Ask team@payonify.com.
+- [ ] Is `end_date` meant to include its day? It is documented as inclusive, but leaves the day out (live, 2026-12-22). Ask team@payonify.com.
 - [ ] Why does a validation 422 sometimes send `"message":{}` instead of a string (seen 2026-12-21 on checkout create)? Ask team@payonify.com. The SDK tolerates it.
 - [ ] Why the publishable key travels with the secret on server calls, and which calls a publishable key alone may make (`client_secret` is “for the frontend”, but no client endpoint is documented).
 - [x] The rate-limit error: 429, type `rate_limit_error`, code `rate_limit_exceeded`, with `Retry-After` for the per-minute limit (rate limits page, 2026-12-22).

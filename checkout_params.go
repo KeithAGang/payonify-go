@@ -41,7 +41,7 @@ type CheckoutSessionListParams struct {
 	Status    CheckoutSessionStatus
 	Currency  Currency
 	StartDate Date // created on or after this day (UTC+2)
-	EndDate   Date // created on or before this day (UTC+2)
+	EndDate   Date // created before this day (UTC+2): Payonify documents it as included, but leaves it out
 }
 
 // MarshalJSON encodes the params as Payonify reads them. ExpandLineItems becomes expand: ["line_items"],

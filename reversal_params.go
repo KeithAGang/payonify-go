@@ -20,7 +20,7 @@ type ReversalListParams struct {
 	Status    ReversalStatus
 	Currency  Currency
 	StartDate Date // created on or after this day (UTC+2)
-	EndDate   Date // created on or before this day (UTC+2)
+	EndDate   Date // documented as on or before this day (UTC+2), but Payonify leaves the day out for charges and refunds
 }
 
 func (p ReversalCreateParams) validate() []Problem {
