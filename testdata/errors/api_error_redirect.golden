@@ -1,0 +1,4 @@
+payonify: Charges.Create failed: 302 with an empty body
+   = help: Payonify's API never redirects, and the SDK doesn't follow redirects because they could expose your keys; check WithBaseURL and any proxy
+   = request: POST /v1/charges
+   = request id: req_302

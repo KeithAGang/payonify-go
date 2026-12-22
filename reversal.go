@@ -29,12 +29,15 @@ type Reversal struct {
 	Status          ReversalStatus   `json:"status"`
 	Reason          string           `json:"reason"`
 	ReversalDetails *ReversalDetails `json:"reversal_details"`
-	Livemode        Bool             `json:"livemode"`
-	Created         Timestamp        `json:"created"`
-	FailureCode     string           `json:"failure_code"`
-	FailureMessage  string           `json:"failure_message"`
-	LastResponse    *LastResponse    `json:"-"`
+	// Livemode is the environment the API runs in. Don't use it to tell a test payment from a real one.
+	Livemode       Bool          `json:"livemode"`
+	Created        Timestamp     `json:"created"`
+	FailureCode    string        `json:"failure_code"`
+	FailureMessage string        `json:"failure_message"`
+	LastResponse   *LastResponse `json:"-"`
 }
+
+func (r *Reversal) missing() (field, want, why string) { return missingID(r.ID) }
 
 // LogValue logs only the facts that are safe: never the reason or the reversal details, which hold the
 // customer's name and number.

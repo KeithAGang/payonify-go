@@ -35,12 +35,15 @@ type Transfer struct {
 	Metadata             Metadata                    `json:"metadata"` // always null today: transfers don't take metadata
 	Status               TransferStatus              `json:"status"`
 	DestinationDetails   *TransferDestinationDetails `json:"destination_details"`
-	Livemode             Bool                        `json:"livemode"`
-	Created              Timestamp                   `json:"created"`
-	FailureCode          string                      `json:"failure_code"`
-	FailureMessage       string                      `json:"failure_message"`
-	LastResponse         *LastResponse               `json:"-"`
+	// Livemode is the environment the API runs in. Don't use it to tell a test payment from a real one.
+	Livemode       Bool          `json:"livemode"`
+	Created        Timestamp     `json:"created"`
+	FailureCode    string        `json:"failure_code"`
+	FailureMessage string        `json:"failure_message"`
+	LastResponse   *LastResponse `json:"-"`
 }
+
+func (t *Transfer) missing() (field, want, why string) { return missingID(t.ID) }
 
 // LogValue logs only the facts that are safe: never the description, the metadata or the destination details,
 // which hold the recipient's name and number.
@@ -76,7 +79,8 @@ type TransferMobileMoneyDetails struct {
 
 // RelayBalance is the funds a Relay merchant holds, one pool per provider and currency.
 type RelayBalance struct {
-	Object       string             `json:"object"`
+	Object string `json:"object"`
+	// Livemode is the environment the API runs in. Don't use it to tell a test payment from a real one.
 	Livemode     Bool               `json:"livemode"`
 	Balances     []RelayBalancePool `json:"balances"`
 	LastResponse *LastResponse      `json:"-"`

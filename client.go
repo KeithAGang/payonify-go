@@ -77,7 +77,7 @@ func New(publishableKey, secretKey string, opts ...Option) (*Client, error) {
 	}
 	cfg := &config{
 		pk: publishableKey, sk: secret(secretKey), mode: ModeTest,
-		baseURL: "https://api.payonify.com", doer: &http.Client{},
+		baseURL: "https://api.payonify.com", doer: &http.Client{CheckRedirect: noRedirect},
 		maxRetries: 2, attemptTimeout: 30 * time.Second,
 		userAgent: "payonify-go/" + Version + " " + runtime.Version(),
 		jitter: func(d time.Duration) time.Duration {
@@ -178,11 +178,20 @@ func isPayonifyHost(host string) bool {
 	return h == "payonify.com" || strings.HasSuffix(h, ".payonify.com")
 }
 
-// WithHTTPClient sets what the client sends requests with.
+// noRedirect hands a 3xx back as it is, so the keys are never sent to another address.
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+// WithHTTPClient sets what the client sends requests with. Redirects are never followed. An *http.Client is
+// copied, so later changes to it have no effect. A custom Doer must not follow redirects itself.
 func WithHTTPClient(d Doer) Option {
 	return func(c *config) error {
 		if d == nil || (reflect.ValueOf(d).Kind() == reflect.Pointer && reflect.ValueOf(d).IsNil()) {
 			return configErr("HTTP client", "must not be nil", "")
+		}
+		if hc, ok := d.(*http.Client); ok {
+			cp := *hc
+			cp.CheckRedirect = noRedirect
+			d = &cp
 		}
 		c.doer = d
 		return nil

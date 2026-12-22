@@ -17,8 +17,9 @@ type ReversalService struct{ c *Client }
 //
 // A payout or transfer can be reversed only once, and only after it succeeded, so retrying Create after an
 // unknown outcome should be refused by Payonify (code already_reversed, see CodeAlreadyReversed) rather than
-// reverse twice; the live suite checks this refusal. Pass WithIdempotencyKey anyway, so a retry returns the
-// original answer. If you didn't pass a key, the error's IdempotencyKey holds the one the SDK generated.
+// reverse twice; the live suite checks this refusal. Pass WithIdempotencyKey anyway, with a key made for this
+// one operation, as WithIdempotencyKey explains, so a retry returns the original answer. If you didn't pass a
+// key, the error's IdempotencyKey holds the one the SDK generated.
 //
 // A payout or transfer that has not succeeded gets 422 reversal_invalid_state.
 func (s *ReversalService) Create(ctx context.Context, params *ReversalCreateParams, opts ...RequestOption) (*Reversal, error) {

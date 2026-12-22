@@ -30,10 +30,11 @@ const (
 
 // Event is one verified delivery. Deduplicate on ID: Payonify may deliver the same event more than once.
 type Event struct {
-	ID       string // evt_…
-	Type     EventType
-	Object   string // "event"
-	Created  payonify.Timestamp
+	ID      string // evt_…
+	Type    EventType
+	Object  string // "event"
+	Created payonify.Timestamp
+	// Livemode is the environment the API runs in. Don't use it to tell a test payment from a real one.
 	Livemode payonify.Bool
 	object   []byte // data.object, raw
 }

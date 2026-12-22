@@ -53,7 +53,7 @@ func main() {
 		Source:        payonify.SourceWeb,
 		PaymentMethod: payonify.EcoCash("0771 111 111"), // a test number that succeeds
 		Confirm:       true,
-	}, payonify.WithIdempotencyKey("order-1042"))
+	}, payonify.WithIdempotencyKey("order-1042/charge/1"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -70,9 +70,15 @@ The charge isn't paid yet: the customer still has to approve it on their phone. 
 
 ### Don't charge twice
 
-Make the idempotency key from your own order ID, and reuse it whenever you retry the same payment. The SDK already reuses one key for the retries inside a single call. Two separate calls without your own key are two payments.
+Give every operation its own idempotency key, such as `order-1042/charge/1`. Payonify answers a repeated key with the response it saved the first time, errors included, even if the new request is different. So:
 
-If you didn't pass a key and the call failed, the error's `IdempotencyKey` field holds the one that was sent.
+- **You don't know what happened** (`payonify.IsOutcomeUnknown(err)` is true): retry with the **same** key.
+- **Payonify refused the request, or the payment failed:** use a **new** key for the next attempt, such as `order-1042/charge/2`.
+- **A different operation**, such as confirming that charge: use a different key. With the key that created the charge, you would get the create answer back, and the customer would never be asked to pay.
+
+If the same key keeps returning the same 5xx, look the payment up with `List` or wait for its webhook before you try a new key.
+
+The SDK already reuses one key for the retries inside a single call. Two separate calls without your own key are two payments. If you didn't pass a key and the call failed, the error's `IdempotencyKey` field holds the one that was sent.
 
 ## Send the customer to a checkout page
 
@@ -82,7 +88,7 @@ s, err := c.Checkout.Sessions.Create(ctx, &payonify.CheckoutSessionCreateParams{
 	Currency:   payonify.CurrencyUSD,
 	SuccessURL: "https://shop.example/thanks?session={CHECKOUT_SESSION_ID}",
 	CancelURL:  "https://shop.example/cart",
-}, payonify.WithIdempotencyKey("order-1042"))
+}, payonify.WithIdempotencyKey("order-1042/checkout/1"))
 if err != nil {
 	return err
 }
@@ -103,11 +109,12 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	ev, err := webhook.ConstructEvent(body, r.Header.Get(webhook.SignatureHeader), os.Getenv("PAYONIFY_WEBHOOK_SECRET"))
 	if err != nil {
-		if _, ok := errors.AsType[*webhook.Error](err); ok {
+		log.Print(err)
+		if errors.Is(err, webhook.ErrMalformedHeader) || errors.Is(err, webhook.ErrSignatureMismatch) {
 			w.WriteHeader(http.StatusBadRequest) // not a genuine delivery
 			return
 		}
-		w.WriteHeader(http.StatusInternalServerError) // Payonify will retry
+		w.WriteHeader(http.StatusInternalServerError) // a problem on our side: Payonify will retry
 		return
 	}
 
@@ -128,7 +135,7 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-Answer within 3 seconds, and queue any slow work. Payonify never retries a 4xx, so return 400 only for a bad signature and a 5xx when your own code fails.
+Answer within 3 seconds, and queue any slow work. Payonify never retries a 4xx, so return 400 only for a delivery that isn't genuine, and a 5xx for any problem on your side. Watch your logs for signature mismatches: using the wrong secret looks exactly the same as a forged delivery.
 
 ## List and page
 
@@ -178,7 +185,7 @@ p, err := c.Payouts.Create(ctx, &payonify.PayoutCreateParams{
 	Currency:    payonify.CurrencyUSD,
 	Description: "Monthly salary",
 	Destination: dest,
-}, payonify.WithIdempotencyKey("payout-7731"))
+}, payonify.WithIdempotencyKey("payout-7731/1"))
 if err != nil {
 	return err
 }
@@ -202,10 +209,12 @@ if e, ok := errors.AsType[*payonify.Error](err); ok {
 | --- | --- |
 | `*ConfigError` | `New` was given bad keys or a bad option |
 | `*ValidationError` | The request is wrong. Nothing was sent. |
-| `*Error` | Payonify refused the request |
+| `*Error` | Payonify answered with an error. Usually it refused the request, but after a 5xx or a lost attempt the payment may still have gone through: check `payonify.IsOutcomeUnknown(err)`. |
 | `*TransportError` | The network failed. **The payment may still have gone through**, so retry with the same idempotency key. |
 | `*DecodeError` | Payonify's answer arrived but didn't have the expected shape. After a POST, treat it like a `*TransportError`. |
 | `*PagingError` | `All` was given a page it can't follow. The items so far are valid. |
+
+`payonify.IsOutcomeUnknown(err)` covers all of these: when it's true, money may have moved, so retry with the same idempotency key.
 
 Your secret key never appears in an error or a log line.
 
@@ -221,7 +230,7 @@ func TestCheckout(t *testing.T) {
 	if err := takePayment(srv.Client(), "order-1042"); err != nil {
 		t.Fatal(err)
 	}
-	if got := srv.Requests()[0].IdempotencyKey; got != "order-1042" {
+	if got := srv.Requests()[0].IdempotencyKey; got != "order-1042/charge/1" {
 		t.Errorf("idempotency key = %q", got)
 	}
 }
@@ -256,6 +265,7 @@ The unproven parts are tested against the [OpenAPI spec](api/openapi.yaml) and m
 
 - The spec contradicts itself on whether confirming an O'mari charge needs the mobile number. The SDK sends only the OTP, as the spec's example does.
 - A second refund of the same charge is usually refused, but once it was accepted without creating a new refund. Don't treat a success there as a second refund.
+- `Livemode` doesn't say whether a payment is real: Payonify's spec says it describes the API's environment, not your key or the object. Use separate webhook URLs for your test and live projects.
 
 **Not covered:** settlements, payment links and bulk payouts, because Payonify has no public API for them.
 
@@ -264,6 +274,7 @@ The unproven parts are tested against the [OpenAPI spec](api/openapi.yaml) and m
 - **List filters are closed sets.** Payonify answers an unknown filter value with an empty list, which looks like "no payments". The SDK refuses it instead. Currencies and statuses elsewhere are open, so new values work without an upgrade.
 - **`payonify.Bool` instead of `bool`.** Payonify sends `"true"` and `"false"` as strings. The type works in an `if`; elsewhere, use `bool(ch.Paid)`.
 - **Retries reuse the same idempotency key.** Lost connections, timeouts, answers cut off midway, 429 and most 5xx are retried, up to 2 times by default. Other refusals, and calls you cancel, aren't. Set `WithMaxRetries(0)` to turn retries off.
+- **Redirects are never followed**, because following one could send your keys somewhere else.
 - **Plain `http://` works only for localhost, or for a mock server with test keys.** Live keys never leave over plain http.
 
 ## Help wanted

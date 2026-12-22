@@ -27,8 +27,9 @@ var getRetryWaits = [...]time.Duration{250 * time.Millisecond, 500 * time.Millis
 // has a problem.
 //
 // Each session creates a charge (ChargeReference). A second Create for the same order makes a second page
-// the customer could also pay, so pass WithIdempotencyKey made from your order ID, and reuse it on every
-// retry. If you didn't pass a key, the error's IdempotencyKey field holds the one the SDK generated.
+// the customer could also pay, so pass WithIdempotencyKey made for this one operation, as
+// WithIdempotencyKey explains, and reuse it on every retry. If you didn't pass a key, the error's
+// IdempotencyKey field holds the one the SDK generated.
 func (s *CheckoutSessionService) Create(ctx context.Context, params *CheckoutSessionCreateParams, opts ...RequestOption) (*CheckoutSession, error) {
 	const op = "Checkout.Sessions.Create"
 	if params == nil {

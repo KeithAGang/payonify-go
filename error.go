@@ -95,8 +95,11 @@ type Error struct {
 	Message, Param, DocURL, RequestID string
 	Attempts                          int
 	// IdempotencyKey is the Idempotency-Key the call was sent with; reuse it with WithIdempotencyKey to retry
-	// safely. Empty for GETs.
+	// when OutcomeUnknown is true. Empty for GETs.
 	IdempotencyKey string
+	// OutcomeUnknown says that a POST may have taken effect even though this error came back: the status is
+	// 409 or 5xx, or an earlier attempt in the same call got a 5xx or no complete answer.
+	OutcomeUnknown bool
 	Hint           string
 	Body           string
 }
@@ -133,6 +136,7 @@ func newAPIError(op, method, path string, status int, h http.Header, body []byte
 	}
 	if decodeJSON(body, &env) != nil || env.Error.Code == "" {
 		e.Body = snippet(body)
+		e.redirectHint()
 		return e
 	}
 	e.Type, e.Code, e.Message, e.DocURL = env.Error.Type, env.Error.Code, string(env.Error.Message), env.Error.DocURL
@@ -140,7 +144,15 @@ func newAPIError(op, method, path string, status int, h http.Header, body []byte
 	if env.Error.Param != nil {
 		e.Param = *env.Error.Param
 	}
+	e.redirectHint()
 	return e
+}
+
+// redirectHint explains a 3xx that has no hint of its own.
+func (e *Error) redirectHint() {
+	if e.Hint == "" && e.HTTPStatus >= 300 && e.HTTPStatus <= 399 {
+		e.Hint = "Payonify's API never redirects, and the SDK doesn't follow redirects because they could expose your keys; check WithBaseURL and any proxy"
+	}
 }
 
 // lenientString decodes a JSON string as itself and any other JSON value as "". Payonify has sent
@@ -266,6 +278,22 @@ func (e *PagingError) Is(target error) bool { return target == ErrBrokenCursor }
 func IsCode(err error, code ErrorCode) bool {
 	e, ok := errors.AsType[*Error](err)
 	return ok && e.Code == code
+}
+
+// IsOutcomeUnknown reports whether the request behind err may have taken effect, so money may have moved. Retry
+// it with the same idempotency key. When it is false, Payonify refused the request or it was never sent.
+func IsOutcomeUnknown(err error) bool {
+	if e, ok := errors.AsType[*Error](err); ok {
+		return e.OutcomeUnknown
+	}
+	// Only a POST has a key.
+	if e, ok := errors.AsType[*TransportError](err); ok {
+		return e.IdempotencyKey != ""
+	}
+	if e, ok := errors.AsType[*DecodeError](err); ok {
+		return e.IdempotencyKey != ""
+	}
+	return false
 }
 
 func IsNotFound(err error) bool {

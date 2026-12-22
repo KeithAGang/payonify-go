@@ -81,6 +81,14 @@ type List[T any] struct {
 	LastResponse *LastResponse `json:"-"`
 }
 
+// missing refuses an answer that is not a list at all, which would otherwise read as an empty one.
+func (l *List[T]) missing() (field, want, why string) {
+	if l.Object == "" && l.Data == nil {
+		return "data", "a list", "data is missing"
+	}
+	return "", "", ""
+}
+
 const allPageSize = "100"
 
 // listPage fetches one page and decodes it. Errors come back as request gave them.

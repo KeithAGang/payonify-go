@@ -73,6 +73,9 @@ func TestNewDefaults(t *testing.T) {
 		if hc.Timeout != 0 {
 			t.Errorf("doer Timeout = %v, want 0", hc.Timeout)
 		}
+		if hc.CheckRedirect == nil || hc.CheckRedirect(nil, nil) != http.ErrUseLastResponse {
+			t.Error("default doer follows redirects")
+		}
 		if cfg.maxRetries != 2 {
 			t.Errorf("maxRetries = %d", cfg.maxRetries)
 		}
@@ -270,8 +273,13 @@ func TestOptions(t *testing.T) {
 
 	t.Run("HTTP client", func(t *testing.T) {
 		d := &http.Client{Timeout: time.Hour}
-		if c := mustNew(t, WithHTTPClient(d)); c.cfg.doer != Doer(d) {
-			t.Error("custom doer not stored")
+		hc, ok := mustNew(t, WithHTTPClient(d)).cfg.doer.(*http.Client)
+		if !ok || hc == d || hc.Timeout != time.Hour {
+			t.Errorf("want a copy of the *http.Client, got %v", hc)
+		}
+		custom := &nilDoer{}
+		if c := mustNew(t, WithHTTPClient(custom)); c.cfg.doer != Doer(custom) {
+			t.Error("custom doer not stored as it is")
 		}
 		var typedNil *http.Client
 		for name, d := range map[string]Doer{"nil": nil, "typed nil": typedNil} {

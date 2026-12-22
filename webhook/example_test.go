@@ -51,8 +51,8 @@ func ExampleVerify() {
 	// true
 }
 
-// handler is a correct receiver: raw body with a size cap, 400 only for a bad signature,
-// deduplication on the event id, 5xx when your own work fails, and a quick 2xx.
+// handler is a correct receiver: raw body with a size cap, 400 only for a delivery that isn't genuine,
+// deduplication on the event id, 5xx for any problem on your side, and a quick 2xx.
 func handler(secret string, seen *sync.Map) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
@@ -62,12 +62,12 @@ func handler(secret string, seen *sync.Map) http.HandlerFunc {
 		}
 		ev, err := webhook.ConstructEvent(body, r.Header.Get(webhook.SignatureHeader), secret)
 		if err != nil {
-			if _, ok := errors.AsType[*webhook.Error](err); ok {
-				// Payonify never retries a 4xx, so 400 is only for a bad delivery.
+			if errors.Is(err, webhook.ErrMalformedHeader) || errors.Is(err, webhook.ErrSignatureMismatch) {
+				// Payonify never retries a 4xx, so 400 is only for a delivery that isn't genuine.
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			w.WriteHeader(http.StatusInternalServerError) // anything else: let Payonify retry
+			w.WriteHeader(http.StatusInternalServerError) // a bad secret, a wrong clock or a bug: let Payonify retry
 			return
 		}
 		// Deduplicate on the event id. In production this is a unique key in your database,
@@ -107,6 +107,11 @@ func ExampleConstructEvent() {
 	fmt.Println(send(exampleSecret))                      // duplicate, ignored
 	fmt.Println(send("whsec_signed_with_another_secret")) // bad signature
 
+	// An unset secret is a problem on your side, so the delivery gets 500 and Payonify retries it.
+	w := httptest.NewRecorder()
+	handler("", &seen)(w, signedRequest(body, exampleSecret))
+	fmt.Println(w.Code)
+
 	// A genuine event your code can't process gets 500 and is not marked as seen,
 	// so Payonify's retry is processed again rather than skipped.
 	broken := []byte(strings.Replace(exampleBody, `"evt_example_1"`, `"evt_example_2"`, 1))
@@ -121,6 +126,7 @@ func ExampleConstructEvent() {
 	// 200
 	// 200
 	// 400
+	// 500
 	// 500
 	// 500
 }

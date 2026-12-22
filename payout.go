@@ -17,9 +17,10 @@ const (
 // Payout is money sent out of the merchant's B2C wallet to a recipient. Nullable fields decode to "" or nil,
 // and unknown fields are ignored.
 type Payout struct {
-	ID                 string                    `json:"id"`
-	Object             string                    `json:"object"`
-	Amount             Amount                    `json:"amount"`
+	ID     string `json:"id"`
+	Object string `json:"object"`
+	Amount Amount `json:"amount"`
+	// Livemode is the environment the API runs in. Don't use it to tell a test payment from a real one.
 	Livemode           Bool                      `json:"livemode"`
 	Created            Timestamp                 `json:"created"`
 	Status             PayoutStatus              `json:"status"`
@@ -30,6 +31,8 @@ type Payout struct {
 	FailureMessage     string                    `json:"failure_message"`
 	LastResponse       *LastResponse             `json:"-"`
 }
+
+func (p *Payout) missing() (field, want, why string) { return missingID(p.ID) }
 
 // LogValue logs only the facts that are safe: never the description, the metadata or the destination details,
 // which hold the recipient's name and number.

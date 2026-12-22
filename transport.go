@@ -28,6 +28,12 @@ type RequestOption func(*requestOptions)
 
 // WithIdempotencyKey sets the Idempotency-Key of a POST, in place of a generated one. The key must be 1 to
 // 255 printable ASCII characters with no spaces.
+//
+// Payonify answers a repeated key with the response it saved the first time, errors included, whatever the new
+// request says. Keys cover the whole project and never expire. So use one key for one attempt at one operation, such as
+// "order-1042/charge/1", "order-1042/confirm/1" or "order-1042/refund/1":
+//   - the outcome is unknown (see IsOutcomeUnknown): retry with the same key;
+//   - Payonify refused the request, the payment failed, or anything in the request changed: use a new key, such as "order-1042/charge/2".
 func WithIdempotencyKey(key string) RequestOption {
 	return func(o *requestOptions) { o.idemKey = &key }
 }

@@ -32,9 +32,10 @@ func (s *PayoutService) ValidateRecipient(ctx context.Context, dest *Destination
 // Create pays money out of your B2C wallet (POST /v1/payouts). The payout is created as pending. Nothing is
 // sent if params is nil or has a problem.
 //
-// Money warning: a second Create with a different Idempotency-Key pays the recipient again. Make the key from
-// your own payout ID with WithIdempotencyKey, and reuse it on every retry of the same payout. If you didn't
-// pass a key, the error's IdempotencyKey holds the one the SDK generated. Retries inside one call reuse one key.
+// Money warning: a second Create with a different Idempotency-Key pays the recipient again. Pass
+// WithIdempotencyKey with a key made for this one operation, as WithIdempotencyKey explains, and reuse it on
+// every retry of the same payout. If you didn't pass a key, the error's IdempotencyKey holds the one the SDK
+// generated. Retries inside one call reuse one key.
 //
 // A Relay project gets 403 relay_payout_not_allowed: pay out with Transfers instead.
 func (s *PayoutService) Create(ctx context.Context, params *PayoutCreateParams, opts ...RequestOption) (*Payout, error) {

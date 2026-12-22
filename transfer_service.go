@@ -37,9 +37,10 @@ func (s *TransferService) ValidateRecipient(ctx context.Context, dest *Destinati
 // ApplicationFeeAmount as your commission. The transfer is created as pending. Nothing is sent if params is nil
 // or has a problem.
 //
-// Money warning: a second Create with a different Idempotency-Key pays the recipient again. Make the key from
-// your own transfer ID with WithIdempotencyKey, and reuse it on every retry of the same transfer. If you didn't
-// pass a key, the error's IdempotencyKey holds the one the SDK generated. Retries inside one call reuse one key.
+// Money warning: a second Create with a different Idempotency-Key pays the recipient again. Pass
+// WithIdempotencyKey with a key made for this one operation, as WithIdempotencyKey explains, and reuse it on
+// every retry of the same transfer. If you didn't pass a key, the error's IdempotencyKey holds the one the SDK
+// generated. Retries inside one call reuse one key.
 //
 // A standard project gets 403 relay_not_enabled: pay out with Payouts instead. insufficient_funds means
 // available doesn't cover the amount, the fee and tax, and the application fee: check Balance first.

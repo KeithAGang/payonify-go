@@ -12,6 +12,7 @@
 //
 // Duplicates happen: deduplicate on the event id.
 //
-// Answer 2xx within 3 s. Payonify never retries a 4xx, so answer 400 only for a bad signature,
-// and 5xx when your own processing fails.
+// Answer 2xx within 3 s. Payonify never retries a 4xx, so answer 400 only for a delivery that isn't
+// genuine (ErrMalformedHeader or ErrSignatureMismatch), and 5xx for any problem on your side, such as a
+// missing secret, a wrong server clock (ErrOutsideTolerance) or a failure of your own processing.
 package webhook

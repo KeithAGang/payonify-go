@@ -65,6 +65,8 @@ func Example_errorHandling() {
 				return "no such object"
 			case payonify.IsCode(e, payonify.CodeInsufficientFunds):
 				return "top up the balance"
+			case payonify.IsOutcomeUnknown(e):
+				return "it may have gone through; retry with the same idempotency key"
 			}
 			return "Payonify said no: " + string(e.Code)
 		}
@@ -79,10 +81,12 @@ func Example_errorHandling() {
 
 	fmt.Println(describe(&payonify.Error{Code: payonify.CodeResourceMissing}))
 	fmt.Println(describe(&payonify.Error{Code: payonify.CodeInsufficientFunds}))
+	fmt.Println(describe(&payonify.Error{Code: payonify.CodeGatewayError, OutcomeUnknown: true}))
 	fmt.Println(describe(&payonify.ValidationError{}))
 	// Output:
 	// no such object
 	// top up the balance
+	// it may have gone through; retry with the same idempotency key
 	// fix the request; nothing was sent
 }
 
@@ -95,8 +99,8 @@ func ExampleDateOf() {
 	// 2026-12-19
 }
 
-// Create a charge with your own idempotency key, made from your order ID. If the call fails and you
-// try again, reuse the same key so the customer is never charged twice.
+// Create a charge with your own idempotency key, made for this one operation. If you don't know whether
+// the call worked, try again with the same key so the customer is never charged twice.
 func ExampleChargeService_Create() {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"id":"ch_123","object":"charge","status":"requires_authorization","amount":{"value":1000,"currency":"usd"}}`)
@@ -110,7 +114,7 @@ func ExampleChargeService_Create() {
 	ch, err := c.Charges.Create(context.Background(), &payonify.ChargeCreateParams{
 		Amount: 1000, Currency: payonify.CurrencyUSD, Source: payonify.SourceWeb,
 		PaymentMethod: payonify.EcoCash("0772 111 111"), Confirm: true,
-	}, payonify.WithIdempotencyKey("order-1042"))
+	}, payonify.WithIdempotencyKey("order-1042/charge/1"))
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -182,7 +186,7 @@ func ExampleTransportError_retry() {
 	// Output: ch_123 2 true
 }
 
-// A checkout session creates a charge, so pass a key made from your order ID and reuse it on every retry.
+// A checkout session creates a charge, so pass a key made for this one operation and reuse it on every retry.
 func ExampleCheckoutSessionService_Create() {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"id":"cs_test_123","object":"checkout_session","status":"open","url":"https://checkout.payonify.com/c/cs_test_123"}`)
@@ -196,7 +200,7 @@ func ExampleCheckoutSessionService_Create() {
 	s, err := c.Checkout.Sessions.Create(context.Background(), &payonify.CheckoutSessionCreateParams{
 		LineItems:  []payonify.LineItemParams{{Name: "T-shirt", UnitAmount: 1500, Quantity: 2}},
 		SuccessURL: "https://shop.example/thanks", CancelURL: "https://shop.example/cart", Currency: payonify.CurrencyUSD,
-	}, payonify.WithIdempotencyKey("order-1042"))
+	}, payonify.WithIdempotencyKey("order-1042/checkout/1"))
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -206,7 +210,7 @@ func ExampleCheckoutSessionService_Create() {
 }
 
 // A payout pays the recipient: a second Create with a different key pays again. Make the key from your own
-// payout ID, and check the name behind the number first.
+// payout ID and the attempt, and check the name behind the number first.
 func ExamplePayoutService_Create() {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/payouts/validate" {
@@ -231,7 +235,7 @@ func ExamplePayoutService_Create() {
 	fmt.Println(who.Recipient.FirstName, who.Recipient.LastName, who.Recipient.AccountStatus)
 	p, err := c.Payouts.Create(context.Background(), &payonify.PayoutCreateParams{
 		Amount: 5000, Currency: payonify.CurrencyUSD, Description: "Monthly salary", Destination: dest,
-	}, payonify.WithIdempotencyKey("payout-7731"))
+	}, payonify.WithIdempotencyKey("payout-7731/1"))
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -243,7 +247,7 @@ func ExamplePayoutService_Create() {
 }
 
 // A Relay merchant checks the balance, then pays a seller and keeps a commission. The key comes from your own
-// transfer ID: a second Create with a different key pays the seller again.
+// transfer ID and the attempt: a second Create with a different key pays the seller again.
 func ExampleTransferService_Create() {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusCreated)
@@ -259,7 +263,7 @@ func ExampleTransferService_Create() {
 	tr, err := c.Transfers.Create(context.Background(), &payonify.TransferCreateParams{
 		Amount: 5000, Currency: payonify.CurrencyUSD, ApplicationFeeAmount: 500, Description: "Driver payout - trip 8841",
 		Destination: payonify.EcoCashDestination("0772 111 111"),
-	}, payonify.WithIdempotencyKey("transfer-8841"))
+	}, payonify.WithIdempotencyKey("transfer-8841/1"))
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -307,7 +311,7 @@ func ExampleReversalService_Create() {
 	}
 	rev, err := c.Reversals.Create(context.Background(), &payonify.ReversalCreateParams{
 		Payout: "po_123", Reason: "Order cancelled by the customer",
-	}, payonify.WithIdempotencyKey("reverse-payout-123"))
+	}, payonify.WithIdempotencyKey("payout-7731/reversal/1"))
 	if err != nil {
 		fmt.Println(err)
 		return

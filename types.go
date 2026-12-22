@@ -36,9 +36,28 @@ func (b *Bool) UnmarshalJSON(data []byte) error {
 		*b = false
 	case `null`:
 	default:
-		return fmt.Errorf(`want "true", "false", true or false, got %s`, snippet(data))
+		return fmt.Errorf(`want "true", "false", true or false, got %s`, jsonKind(data))
 	}
 	return nil
+}
+
+// jsonKind names the kind of JSON value data is. Errors report only this: the value itself may hold
+// customer data.
+func jsonKind(data []byte) string {
+	if len(data) == 0 {
+		return "nothing"
+	}
+	switch data[0] {
+	case '"':
+		return "JSON string"
+	case '{':
+		return "JSON object"
+	case '[':
+		return "JSON array"
+	case 't', 'f':
+		return "JSON bool"
+	}
+	return "JSON number"
 }
 
 // Timestamp is an instant the API sends as Unix seconds. Use *Timestamp for a
@@ -52,7 +71,11 @@ func (t *Timestamp) UnmarshalJSON(data []byte) error {
 	}
 	s, err := strconv.ParseInt(string(data), 10, 64)
 	if err != nil || data[0] == '+' {
-		return fmt.Errorf("want Unix seconds, got %s", snippet(data))
+		kind := jsonKind(data)
+		if kind == "JSON number" {
+			kind = "another JSON number" // a number, but not whole seconds
+		}
+		return fmt.Errorf("want Unix seconds, got %s", kind)
 	}
 	t.Time = time.Unix(s, 0).UTC()
 	return nil
@@ -66,8 +89,49 @@ func (t Timestamp) MarshalJSON() ([]byte, error) {
 	return strconv.AppendInt(nil, t.Unix(), 10), nil
 }
 
-// Metadata is the free-form key/value map on a resource.
+// Metadata is the free-form key/value map on a resource. Payonify lets a value be anything, so decoding
+// turns a value that isn't a string into its JSON text exactly as sent (5 becomes "5"), and null into "".
 type Metadata map[string]string
+
+// UnmarshalJSON accepts an object with values of any kind, or null.
+func (m *Metadata) UnmarshalJSON(data []byte) error {
+	if string(data) != "null" && (len(data) == 0 || data[0] != '{') {
+		var object map[string]string
+		return decodeJSON(data, &object) // fails, and says what was found instead of an object
+	}
+	var values map[string]metadataValue
+	if err := decodeJSON(data, &values); err != nil {
+		return err
+	}
+	if values == nil {
+		*m = nil
+		return nil
+	}
+	out := make(Metadata, len(values))
+	for k, v := range values {
+		out[k] = string(v)
+	}
+	*m = out
+	return nil
+}
+
+type metadataValue string
+
+func (v *metadataValue) UnmarshalJSON(data []byte) error {
+	switch {
+	case string(data) == "null":
+		*v = ""
+	case data[0] == '"':
+		var s string
+		if err := decodeJSON(data, &s); err != nil {
+			return err
+		}
+		*v = metadataValue(s)
+	default:
+		*v = metadataValue(data)
+	}
+	return nil
+}
 
 const maxMetadataKeys = 5
 

@@ -53,10 +53,10 @@ func TestBoolUnmarshal(t *testing.T) {
 	if err := prior.UnmarshalJSON([]byte(`null`)); err != nil || !prior {
 		t.Errorf("null: got %v, err %v; want unchanged true", prior, err)
 	}
-	for _, in := range []string{`"yes"`, `"True"`, `1`, `""`, `"tru"`} {
+	for in, got := range map[string]string{`"yes"`: "JSON string", `"True"`: "JSON string", `1`: "JSON number", `""`: "JSON string", `"tru"`: "JSON string"} {
 		var b Bool
 		err := b.UnmarshalJSON([]byte(in))
-		want := `want "true", "false", true or false, got ` + in
+		want := `want "true", "false", true or false, got ` + got
 		if err == nil || err.Error() != want {
 			t.Errorf("%s: got %v, want %q", in, err, want)
 		}
@@ -109,10 +109,11 @@ func TestTimestampUnmarshal(t *testing.T) {
 	if err := prior.UnmarshalJSON([]byte(`null`)); err != nil || prior.Unix() != 5 {
 		t.Errorf("null: got %v, err %v; want unchanged", prior.Time, err)
 	}
-	for _, in := range []string{`"1746523352"`, `1.5`, `1e3`, `99999999999999999999`, `true`} {
+	const notWhole = "another JSON number"
+	for in, got := range map[string]string{`"1746523352"`: "JSON string", `1.5`: notWhole, `1e3`: notWhole, `99999999999999999999`: notWhole, `true`: "JSON bool"} {
 		var ts Timestamp
 		err := ts.UnmarshalJSON([]byte(in))
-		want := `want Unix seconds, got ` + in
+		want := `want Unix seconds, got ` + got
 		if err == nil || err.Error() != want {
 			t.Errorf("%s: got %v, want %q", in, err, want)
 		}

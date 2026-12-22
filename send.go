@@ -56,13 +56,17 @@ func retryableStatus(code int) bool {
 // do sends k, retrying as the rules allow, and decodes a 2xx into out. Every attempt reuses k, so the
 // body and the Idempotency-Key never change.
 func (c *Client) do(ctx context.Context, k *call, out any) (*LastResponse, error) {
+	lost := false // an earlier attempt may have taken effect
 	for n := 1; ; n++ {
 		o := c.attempt(ctx, k, out)
 		switch e := o.err.(type) {
 		case *Error:
 			e.Attempts = n
+			e.OutcomeUnknown = k.method == http.MethodPost && (lost || e.HTTPStatus == http.StatusConflict || e.HTTPStatus >= 500)
+			lost = lost || e.HTTPStatus >= 500
 		case *TransportError:
 			e.Attempts = n
+			lost = true
 		}
 		if o.err == nil || !o.retry || n > c.cfg.maxRetries {
 			return o.last, o.err

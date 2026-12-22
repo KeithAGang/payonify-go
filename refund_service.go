@@ -12,9 +12,10 @@ type RefundService struct{ c *Client }
 
 // Create refunds a charge in full (POST /v1/refunds). Nothing is sent if params is nil or has a problem.
 //
-// Money help: retries inside this one call reuse one Idempotency-Key. After an unknown outcome (a
-// *TransportError, a 5xx *Error, or a *DecodeError after a 2xx), retry with WithIdempotencyKey and the same
-// key, so you get the original answer. A charge can be refunded only once: a repeat with a fresh key has been
+// Money help: retries inside this one call reuse one Idempotency-Key. Pass WithIdempotencyKey with a key
+// made for this one operation, as WithIdempotencyKey explains. After an unknown outcome (a
+// *TransportError, a 5xx *Error, or a *DecodeError after a 2xx), retry with the same key, so you get the
+// original answer. A charge can be refunded only once: a repeat with a fresh key has been
 // answered both with 422 charge_already_refunded and with a 2xx, but never with a second refund (seen live
 // 2026-12-21), so don't treat a 2xx on a repeat as a new refund. To find the refund, read
 // Charges.Get(id).RefundReference, since Refunds.List has no charge filter. InnBucks charges can't be

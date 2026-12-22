@@ -79,6 +79,8 @@ func goldenCases() map[string]error {
 		"api_error_hinted": newAPIError("Charges.Create", "POST", "/v1/charges", 401,
 			http.Header{"X-Request-Id": []string{"req_77"}},
 			[]byte(`{"error":{"type":"authentication_error","code":"ip_not_allowed","message":"IP not allowed","param":null,"doc_url":"https://docs.payonify.example/errors#ip_not_allowed"}}`)),
+		"api_error_redirect": newAPIError("Charges.Create", "POST", "/v1/charges", 302,
+			http.Header{"X-Request-Id": []string{"req_302"}}, nil),
 		"transport_body_read": &TransportError{
 			Op: "Charges.Create", Kind: TransportConnection, Attempts: 3, IdempotencyKey: testKey,
 			Err: fmt.Errorf("reading the HTTP 200 response (request id req_r): %w", io.ErrUnexpectedEOF),
@@ -98,7 +100,11 @@ func goldenCases() map[string]error {
 		"decode_cause_only": &DecodeError{Op: "Charges.Get", Err: errors.New("unexpected end of JSON input")},
 		"api_error_with_key": &Error{
 			Op: "Charges.Create", Method: "POST", Path: "/v1/charges", HTTPStatus: 503,
-			RequestID: "req_8", Attempts: 4, IdempotencyKey: testKey,
+			RequestID: "req_8", Attempts: 4, IdempotencyKey: testKey, OutcomeUnknown: true,
+		},
+		"api_error_refused_with_key": &Error{
+			Op: "Charges.Create", Method: "POST", Path: "/v1/charges", HTTPStatus: 422,
+			Type: ErrorTypeInvalidRequest, Code: CodeInsufficientFunds, RequestID: "req_8", Attempts: 1, IdempotencyKey: testKey,
 		},
 		"transport_with_key": &TransportError{
 			Op: "Charges.Create", Kind: TransportConnection, Attempts: 4,
@@ -208,6 +214,8 @@ func TestLogValue(t *testing.T) {
 			{Param: "mobile_number", Rule: "must be 9 digits", Got: "CUSTPHONE0771"}, {Param: "currency", Rule: "is required"},
 		}}, `err.op=Charges.Create err.count=2 err.problems="mobile_number: must be 9 digits; currency: is required"`, "CUSTPHONE"},
 		{"Error with key", &Error{Op: "Op", HTTPStatus: 503, IdempotencyKey: testKey}, `err.op=Op err.http_status=503 err.idempotency_key=` + testKey, ""},
+		{"Error with unknown outcome", &Error{Op: "Op", HTTPStatus: 503, IdempotencyKey: testKey, OutcomeUnknown: true},
+			`err.op=Op err.http_status=503 err.idempotency_key=` + testKey + ` err.outcome_unknown=true`, ""},
 		{"TransportError with key", &TransportError{Op: "Op", Kind: TransportCanceled, Attempts: 2, Err: errors.New("context canceled"), IdempotencyKey: testKey},
 			`err.op=Op err.kind=canceled err.attempts=2 err.cause="context canceled" err.idempotency_key=` + testKey, ""},
 		{"DecodeError with key", &DecodeError{Op: "Op", Err: errors.New("bad"), RequestID: "req_2", IdempotencyKey: testKey},

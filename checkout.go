@@ -65,13 +65,14 @@ const CheckoutModePayment CheckoutMode = "payment"
 // ignored. Payment-link sessions carry a collected_information object that the OpenAPI spec doesn't
 // describe, so this type has no field for it.
 type CheckoutSession struct {
-	ID                 string                  `json:"id"`
-	Object             string                  `json:"object"`
-	Status             CheckoutSessionStatus   `json:"status"`
-	Mode               CheckoutMode            `json:"mode"`
-	Metadata           Metadata                `json:"metadata"`
-	Currency           Currency                `json:"currency"`
-	URL                string                  `json:"url"`
+	ID       string                `json:"id"`
+	Object   string                `json:"object"`
+	Status   CheckoutSessionStatus `json:"status"`
+	Mode     CheckoutMode          `json:"mode"`
+	Metadata Metadata              `json:"metadata"`
+	Currency Currency              `json:"currency"`
+	URL      string                `json:"url"`
+	// Livemode is the environment the API runs in. Don't use it to tell a test payment from a real one.
 	Livemode           Bool                    `json:"livemode"`
 	PaymentMethodTypes []CheckoutPaymentMethod `json:"payment_method_types"`
 	// ClientSecret belongs to the charge the session created (ChargeReference), not to the session.
@@ -110,6 +111,8 @@ type LineItem struct {
 	Quantity    int64    `json:"quantity"`
 	Images      []string `json:"images"`
 }
+
+func (s *CheckoutSession) missing() (field, want, why string) { return missingID(s.ID) }
 
 // LogValue logs only the facts that are safe: no client secret, URLs, email, references, shipping,
 // metadata or line items.

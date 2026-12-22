@@ -106,7 +106,13 @@ func (e *Error) block() string {
 	case e.Attempts > 0:
 		b.eq("attempts", strconv.Itoa(e.Attempts))
 	}
-	b.idemKey(e.IdempotencyKey)
+	if e.IdempotencyKey != "" {
+		note := "(Payonify may give this same answer again for this key; use a new key for a new attempt)"
+		if e.OutcomeUnknown {
+			note = "(the outcome is unknown: pass it to WithIdempotencyKey to retry safely)"
+		}
+		b.eq("idempotency key", e.IdempotencyKey+" "+note)
+	}
 	return b.String()
 }
 
@@ -210,6 +216,9 @@ func (e *Error) LogValue() slog.Value {
 	a.str("request_id", e.RequestID)
 	a.num("attempts", e.Attempts)
 	a.str("idempotency_key", e.IdempotencyKey)
+	if e.OutcomeUnknown {
+		a = append(a, slog.Bool("outcome_unknown", true))
+	}
 	return slog.GroupValue(a...)
 }
 

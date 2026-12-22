@@ -56,9 +56,10 @@ func (cs ClientSecret) MarshalJSON() ([]byte, error) { return encodeJSON(string(
 
 // Charge is a payment. Nullable fields decode to "" or nil, and unknown fields are ignored.
 type Charge struct {
-	ID                   string                `json:"id"`
-	Object               string                `json:"object"`
-	Amount               Amount                `json:"amount"`
+	ID     string `json:"id"`
+	Object string `json:"object"`
+	Amount Amount `json:"amount"`
+	// Livemode is the environment the API runs in. Don't use it to tell a test payment from a real one.
 	Livemode             Bool                  `json:"livemode"`
 	Created              Timestamp             `json:"created"`
 	Paid                 Bool                  `json:"paid"`
@@ -79,6 +80,8 @@ type Charge struct {
 	PaymentMethodDetails *PaymentMethodDetails `json:"payment_method_details"`
 	LastResponse         *LastResponse         `json:"-"`
 }
+
+func (c *Charge) missing() (field, want, why string) { return missingID(c.ID) }
 
 // LogValue logs only the facts that are safe: no client secret and no customer data.
 func (c Charge) LogValue() slog.Value {
