@@ -16,8 +16,12 @@ type LastResponse struct {
 
 const maxBodyBytes = 10 << 20 // 10 MB
 
-// readResponse always drains and closes resp.Body, whatever happens.
+// readResponse always drains and closes resp.Body, whatever happens. A nil Body, which only a custom Doer
+// can return, is read as an empty one.
 func readResponse(k *call, resp *http.Response, out any) (*LastResponse, error) {
+	if resp.Body == nil {
+		resp.Body = http.NoBody
+	}
 	defer func() {
 		// Read at most 1 MB more, so a huge body is never read to its end, then close.
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))

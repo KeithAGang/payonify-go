@@ -1,10 +1,12 @@
 package payonify
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -899,4 +901,237 @@ func TestDoHTTPClientTimeoutOverTheWire(t *testing.T) {
 			}
 		})
 	}
+}
+
+func okCharge() step { return step{status: 200, body: `{"id":"ch_1","object":"charge"}`} }
+
+func createCharge(c *Client, ctx context.Context) error {
+	_, err := c.Charges.Create(ctx, &ChargeCreateParams{Amount: 100, Currency: CurrencyUSD, Source: SourcePOS})
+	return err
+}
+
+// A wait that the caller's deadline would cut short is not started, so the last answer comes back.
+func TestDoDeadlineBeforeTheWaitEnds(t *testing.T) {
+	boom := errors.New("connection reset")
+	cases := []struct {
+		name     string
+		step     step
+		deadline time.Duration
+		want     string
+		unknown  bool
+	}{
+		{"429", stRA(429, "30"), 5 * time.Second, "*payonify.Error", false},
+		{"503", stRA(503, "30"), 5 * time.Second, "*payonify.Error", true},
+		{"connection error", fail(boom), 500 * time.Millisecond, "*payonify.TransportError", true},
+		{"deadline exactly at the end of the wait", stRA(429, "3"), 3 * time.Second, "*payonify.Error", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFake(t, tc.step, okCharge())
+				c := newTestClient(t, f, &jit{})
+				ctx, cancel := context.WithTimeout(context.Background(), tc.deadline)
+				defer cancel()
+				err := createCharge(c, ctx)
+				if got := errTypeName(err); got != tc.want {
+					t.Fatalf("error type = %s, want %s: %v", got, tc.want, err)
+				}
+				switch e := err.(type) {
+				case *Error:
+					if e.Attempts != 1 {
+						t.Errorf("Attempts = %d, want 1", e.Attempts)
+					}
+				case *TransportError:
+					if e.Kind != TransportConnection || e.Attempts != 1 || e.Err != boom {
+						t.Errorf("kind=%v Attempts=%d Err=%v", e.Kind, e.Attempts, e.Err)
+					}
+				}
+				if got := IsOutcomeUnknown(err); got != tc.unknown {
+					t.Errorf("IsOutcomeUnknown = %v, want %v", got, tc.unknown)
+				}
+				if f.attempts() != 1 {
+					t.Fatalf("attempts = %d, want 1", f.attempts())
+				}
+				if got := errKey(t, err); got == "" || got != f.reqs[0].Header.Get("Idempotency-Key") {
+					t.Errorf("IdempotencyKey = %q", got)
+				}
+				if got := time.Since(f.start); got != 0 {
+					t.Errorf("returned at %v, want 0s", got)
+				}
+				f.assertClosedOnce(t)
+			})
+		})
+	}
+}
+
+func TestDoDeadlineJustAfterTheWaitEnds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFake(t, stRA(429, "3"), okCharge())
+		c := newTestClient(t, f, &jit{})
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second+time.Nanosecond)
+		defer cancel()
+		if err := createCharge(c, ctx); err != nil {
+			t.Fatal(err)
+		}
+		eqDurations(t, "attempt times", f.times, []time.Duration{0, 3 * time.Second})
+	})
+}
+
+func TestDoCancelDuringWaitKeepsTheLastAnswer(t *testing.T) {
+	const canary = "CANARY-0772111111"
+	boom := errors.New("connection reset")
+	jsonBody := `{"error":{"code":"rate_limited","message":"` + canary + `"}}`
+	answered := func(code int, body string) step {
+		return step{status: code, body: body, retryAfter: "30", reqID: "req_1"}
+	}
+	dropped := step{err: boom}
+	const prefix = "payonify: Charges.Create: canceled after "
+	const waiting = "context canceled while waiting to retry (last attempt: "
+	cases := []struct {
+		name    string
+		steps   []step
+		status  int // of the inner *Error, 0 when the last attempt got no answer
+		unknown bool
+		want    string
+	}{
+		{"429", []step{answered(429, jsonBody)}, 429, false,
+			prefix + "1 attempt: " + waiting + "HTTP 429 rate_limited, request id req_1)"},
+		{"429 with a non-JSON body", []step{answered(429, canary)}, 429, false,
+			prefix + "1 attempt: " + waiting + "HTTP 429, request id req_1)"},
+		{"503", []step{answered(503, jsonBody)}, 503, true,
+			prefix + "1 attempt: " + waiting + "HTTP 503 rate_limited, request id req_1)"},
+		{"503 with no code and no request id", []step{{status: 503, body: canary, retryAfter: "30"}}, 503, true,
+			prefix + "1 attempt: " + waiting + "HTTP 503)"},
+		{"connection error", []step{dropped}, 0, true,
+			prefix + "1 attempt: " + waiting + "connection failed)"},
+		{"connection error then 429", []step{dropped, answered(429, jsonBody)}, 429, true,
+			prefix + "2 attempts: " + waiting + "HTTP 429 rate_limited, request id req_1)"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFake(t, tc.steps...)
+				c := newTestClient(t, f, &jit{})
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				// Inside the last wait: a connection error backs off for under 1 s, the others 30 s.
+				cancelAt := 10 * time.Second
+				if tc.status == 0 {
+					cancelAt = 500 * time.Millisecond
+				}
+				time.AfterFunc(cancelAt, cancel)
+				err := createCharge(c, ctx)
+				n := len(tc.steps)
+				te, isTransport := err.(*TransportError)
+				if !isTransport {
+					t.Fatalf("want *TransportError, got %T: %v", err, err)
+				}
+				if te.Kind != TransportCanceled || te.Attempts != n || f.attempts() != n {
+					t.Errorf("kind=%v Attempts=%d sent=%d, want canceled, %d, %d", te.Kind, te.Attempts, f.attempts(), n, n)
+				}
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("errors.Is does not reach context.Canceled: %v", err)
+				}
+				sent := f.reqs[0].Header.Get("Idempotency-Key")
+				if sent == "" || te.IdempotencyKey != sent {
+					t.Errorf("IdempotencyKey = %q, sent %q", te.IdempotencyKey, sent)
+				}
+				var ae *Error
+				switch {
+				case tc.status == 0:
+					if errors.As(err, &ae) {
+						t.Errorf("unexpected inner *Error: %v", ae)
+					}
+					if !errors.Is(err, boom) {
+						t.Errorf("errors.Is does not reach the Doer error: %v", err)
+					}
+				case !errors.As(err, &ae):
+					t.Errorf("errors.As does not reach the *Error: %v", err)
+				case ae.HTTPStatus != tc.status || ae.Attempts != n || ae.IdempotencyKey != sent:
+					t.Errorf("inner status=%d Attempts=%d key=%q", ae.HTTPStatus, ae.Attempts, ae.IdempotencyKey)
+				}
+				if got := IsOutcomeUnknown(err); got != tc.unknown {
+					t.Errorf("IsOutcomeUnknown = %v, want %v", got, tc.unknown)
+				}
+				if err.Error() != tc.want {
+					t.Errorf("got  %s\nwant %s", err, tc.want)
+				}
+				var text, js bytes.Buffer
+				slog.New(slog.NewTextHandler(&text, nil)).Info("m", "err", err, "cause", te.Err)
+				slog.New(slog.NewJSONHandler(&js, nil)).Info("m", "err", err, "cause", te.Err)
+				for _, out := range []string{fmt.Sprintf("%v", err), fmt.Sprintf("%+v", err), fmt.Sprintf("%#v", err),
+					fmt.Sprintf("%+v", te.Err), text.String(), js.String()} {
+					if strings.Contains(out, canary) {
+						t.Errorf("the body leaked: %s", out)
+					}
+				}
+			})
+		})
+	}
+}
+
+type doerFunc func(*http.Request) (*http.Response, error)
+
+func (f doerFunc) Do(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A custom Doer may leave Body nil, which http.Client never does.
+func TestDoNilBody(t *testing.T) {
+	for _, tc := range []struct {
+		status, sent int
+		want         string
+	}{
+		{200, 1, "payonify: Charges.Create: decode response: empty response body"},
+		{422, 1, "payonify: Charges.Create: 422 with an empty body"},
+		{503, 3, "payonify: Charges.Create: 503 with an empty body"},
+	} {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				sent := 0
+				c := testClient(t, WithHTTPClient(doerFunc(func(*http.Request) (*http.Response, error) {
+					sent++
+					return &http.Response{StatusCode: tc.status}, nil
+				})))
+				err := createCharge(c, context.Background())
+				if err == nil || err.Error() != tc.want || sent != tc.sent {
+					t.Errorf("sent=%d err=%v, want %d, %s", sent, err, tc.sent, tc.want)
+				}
+			})
+		})
+	}
+}
+
+// With no time to wait, the timer and the canceled context are ready together and select picks either one,
+// so this runs many times.
+func TestDoCancelBeforeAZeroWait(t *testing.T) {
+	for range 64 {
+		ctx, cancel := context.WithCancel(context.Background())
+		sent := 0
+		c := testClient(t, WithHTTPClient(doerFunc(func(*http.Request) (*http.Response, error) {
+			sent++
+			cancel()
+			return &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": {"0"}}}, nil
+		})))
+		err := createCharge(c, ctx)
+		var ae *Error
+		if sent != 1 || !errors.Is(err, context.Canceled) || !errors.As(err, &ae) || IsOutcomeUnknown(err) {
+			t.Fatalf("sent=%d unknown=%v err=%v, want one request and the 429 kept", sent, IsOutcomeUnknown(err), err)
+		}
+	}
+}
+
+// A context that was already canceled is reported as canceled, even if its deadline would also end the wait.
+func TestDoCanceledContextWithADeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		c := testClient(t, WithHTTPClient(doerFunc(func(*http.Request) (*http.Response, error) {
+			cancel()
+			return &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": {"30"}}}, nil
+		})))
+		err := createCharge(c, ctx)
+		te, isTransport := err.(*TransportError)
+		if !isTransport || te.Kind != TransportCanceled || !errors.Is(err, context.Canceled) {
+			t.Fatalf("got %T: %v, want a canceled *TransportError", err, err)
+		}
+	})
 }
