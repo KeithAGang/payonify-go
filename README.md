@@ -277,7 +277,7 @@ Payonify documents two shapes for checkout events; the SDK reads both, and neith
 
 - **List filters are closed sets.** Payonify answers an unknown filter value with an empty list, which looks like "no payments". The SDK refuses it instead. Currencies and statuses elsewhere are open, so new values work without an upgrade.
 - **`payonify.Bool` instead of `bool`.** Payonify sends `"true"` and `"false"` as strings. The type works in an `if`; elsewhere, use `bool(ch.Paid)`.
-- **Retries reuse the same idempotency key.** Lost connections, timeouts, answers cut off midway, 429 and most 5xx are retried, up to 2 times by default. Other refusals, and calls you cancel, aren't. Set `WithMaxRetries(0)` to turn retries off.
+- **Retries reuse the same idempotency key.** Lost connections, timeouts, answers cut off midway, 429 and most 5xx are retried, up to 2 times by default. Other refusals, and calls you cancel, aren't. If your context would end before the next retry, you get Payonify's last answer at once. Set `WithMaxRetries(0)` to turn retries off.
 - **Redirects are never followed**, because following one could send your keys somewhere else.
 - **Plain `http://` works only for localhost, or for a mock server with test keys.** Live keys never leave over plain http.
 

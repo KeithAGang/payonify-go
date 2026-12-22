@@ -189,6 +189,8 @@ func (k TransportKind) String() string {
 }
 
 // TransportError reports a request that failed before the API answered, or whose answer didn't arrive in full.
+// It also reports a call whose context ended while it waited to retry; errors.As then reaches the last
+// attempt's *Error or *TransportError too.
 type TransportError struct {
 	Op       string
 	Kind     TransportKind

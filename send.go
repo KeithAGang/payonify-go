@@ -22,19 +22,7 @@ func (c *Client) request(ctx context.Context, op, method, path string, query url
 	if err != nil {
 		return nil, err
 	}
-	last, err := c.do(ctx, k, out)
-	if k.idemKey != "" {
-		// A failed POST may have moved money, so the caller needs the key to retry it safely.
-		switch e := err.(type) {
-		case *Error:
-			e.IdempotencyKey = k.idemKey
-		case *TransportError:
-			e.IdempotencyKey = k.idemKey
-		case *DecodeError:
-			e.IdempotencyKey = k.idemKey
-		}
-	}
-	return last, err
+	return c.do(ctx, k, out)
 }
 
 // outcome is the result of one attempt.
@@ -54,29 +42,36 @@ func retryableStatus(code int) bool {
 }
 
 // do sends k, retrying as the rules allow, and decodes a 2xx into out. Every attempt reuses k, so the
-// body and the Idempotency-Key never change.
+// body and the Idempotency-Key never change, and every error that comes back carries the key.
+//
+// No wait is started that ctx's deadline would cut short: the last attempt's error is returned at once. If
+// ctx ends during a wait, the *TransportError returned wraps both ctx's error and that last error.
 func (c *Client) do(ctx context.Context, k *call, out any) (*LastResponse, error) {
 	lost := false // an earlier attempt may have taken effect
 	for n := 1; ; n++ {
 		o := c.attempt(ctx, k, out)
 		switch e := o.err.(type) {
 		case *Error:
-			e.Attempts = n
+			// A failed POST may have moved money, so the caller needs the key to retry it safely.
+			e.Attempts, e.IdempotencyKey = n, k.idemKey
 			e.OutcomeUnknown = k.method == http.MethodPost && (lost || e.HTTPStatus == http.StatusConflict || e.HTTPStatus >= 500)
 			lost = lost || e.HTTPStatus >= 500
 		case *TransportError:
-			e.Attempts = n
+			e.Attempts, e.IdempotencyKey = n, k.idemKey
 			lost = true
+		case *DecodeError:
+			e.IdempotencyKey = k.idemKey
 		}
 		if o.err == nil || !o.retry || n > c.cfg.maxRetries {
 			return o.last, o.err
 		}
 		wait, ok := c.waitFor(n-1, o.retryAfter)
-		if !ok {
+		if !ok || endsWithin(ctx, wait) {
 			return nil, o.err
 		}
 		if err := sleep(ctx, wait); err != nil {
-			return nil, &TransportError{Op: k.op, Kind: TransportCanceled, Attempts: n, Err: err}
+			return nil, &TransportError{Op: k.op, Kind: TransportCanceled, Attempts: n, IdempotencyKey: k.idemKey,
+				Err: &waitError{ctxErr: err, last: o.err}}
 		}
 	}
 }
@@ -150,13 +145,43 @@ func parseRetryAfter(v string) (time.Duration, bool) {
 	return 0, false
 }
 
-// sleep waits for d or until ctx ends, and returns ctx's error in that case.
+// endsWithin reports whether ctx is still live but its deadline is not after the end of a wait of d.
+func endsWithin(ctx context.Context, d time.Duration) bool {
+	deadline, ok := ctx.Deadline()
+	return ok && ctx.Err() == nil && !deadline.After(time.Now().Add(d))
+}
+
+// waitError is the cause of a call whose context ended while it waited to retry. It keeps the last
+// attempt's error, so errors.As still reaches what Payonify answered.
+type waitError struct{ ctxErr, last error }
+
+// Error never includes the response body or message, because TransportError.LogValue logs this text.
+func (e *waitError) Error() string {
+	s := e.ctxErr.Error() + " while waiting to retry (last attempt: "
+	switch last := e.last.(type) {
+	case *Error:
+		s += "HTTP " + strconv.Itoa(last.HTTPStatus)
+		if last.Code != "" {
+			s += " " + string(last.Code)
+		}
+		if last.RequestID != "" {
+			s += ", request id " + last.RequestID
+		}
+	case *TransportError:
+		s += last.Kind.String()
+	}
+	return s + ")"
+}
+
+func (e *waitError) Unwrap() []error { return []error{e.ctxErr, e.last} }
+
+// sleep waits for d or until ctx ends, and returns ctx's error in that case, even when d is over too.
 func sleep(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
 	case <-t.C:
-		return nil
+		return ctx.Err()
 	case <-ctx.Done():
 		return ctx.Err()
 	}
