@@ -1,11 +1,11 @@
-# Keith's dashboard tunnel routes its public hostname to http://receiver:8787.
+# The dashboard-managed tunnel routes its public hostname to http://receiver:8787.
 # Start with: mkdir -p -m 700 webhooks && docker compose up -d --build
 # webhooks/ must exist and be yours first: Docker would otherwise create it as root, and the receiver
 # (running as 1000:1000) could not write to it. create_host_path: false makes that a loud failure.
 services:
   receiver:
     build: { context: ., dockerfile: Dockerfile.receiver }
-    user: "1000:1000" # Keith's uid/gid, so the bind mount is writable
+    user: "1000:1000" # your uid/gid, so the bind mount is writable
     environment:
       RECEIVER_PATH_TOKEN: ${RECEIVER_PATH_TOKEN:?set RECEIVER_PATH_TOKEN in .env}
       WEBHOOK_DIR: /data

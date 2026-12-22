@@ -109,7 +109,7 @@ Create calls return 200 for charges, refunds and checkout, but 201 for payouts, 
 
 ## Resource detail
 
-Every object has `id`, `object`, `created` (Unix seconds), `livemode` (a string) and a nullable `metadata`. Metadata is a string map of at most 5 keys. Fields below are as documented. Bold means required.
+Every object has `id`, `object`, `created` (Unix seconds), `livemode` (a string) and a nullable `metadata`. Metadata is a string map of at most 5 keys, except on refunds, where the spec sets no limit. Fields below are as documented. Bold means required.
 
 ### Charge (`ch_`)
 
@@ -219,7 +219,7 @@ From the first run of the 2.4 suite (`scripts/live.sh`):
 - **Paging.** `first=1`, then `after=<end_cursor>`, reaches page 2 with `has_previous_page: true` and `has_next_page: true`.
 - **Unknown filters.** These return 200 with an empty list, as above.
 - **Strict decode.** Live charge and list bodies have no field our types lack.
-- **Providers.** InnBucks and O'mari return 422 `invalid_payment_method` on Keith's test project, so their flows are untested. Neither the spec nor the dashboard shows a self-serve switch; the error says "isn't available on your account yet", and approvals go through team@payonify.com.
+- **Providers.** InnBucks and O'mari return 422 `invalid_payment_method` on the test project, so their flows are untested. Neither the spec nor the dashboard shows a self-serve switch; the error says "isn't available on your account yet", and approvals go through team@payonify.com.
 - **Webhooks.** Five deliveries arrived (4 `charge.succeeded`, 1 `charge.failed`), each with a `Payonify-Signature` header. The envelope keys are `id`, `object`, `type`, `created`, `livemode` and `data`.
 
 ### Live findings, Section 4 (test mode, 2026-12-21)
@@ -245,10 +245,10 @@ From the Section 4 run of `scripts/live.sh`: 21 tests passed, and InnBucks and O
 
 ### Live findings, Section 5 (test mode, 2026-12-21)
 
-- **B2C isn't enabled on Keith's test project.** Every payout, transfer and reversal call was refused with 403 `payment_type_not_allowed` at `payment_type`: "This project is not authorized for B2C (Business to Customer) transactions."
+- **B2C isn't enabled on the test project.** Every payout, transfer and reversal call was refused with 403 `payment_type_not_allowed` at `payment_type`: "This project is not authorized for B2C (Business to Customer) transactions."
   - That includes the read-only `GET /transfers/balance` and `GET /reversals/{id}`.
   - So the project kind (standard or Relay) can't be told, and **none of the Section 5 calls is proven live yet**. The 10 Section 5 live tests skip with a note.
-  - Keith asks team@payonify.com to enable B2C, then re-runs `scripts/live.sh`.
+  - Ask team@payonify.com to enable B2C, then re-run `scripts/live.sh`.
 - **A repeat refund isn't always refused.** With the first refund still `processing`, a second `Refunds.Create` for the same charge with a fresh key was answered:
   - with a 2xx in one run;
   - with 422 `charge_already_refunded` in two others.
@@ -258,7 +258,7 @@ From the Section 4 run of `scripts/live.sh`: 21 tests passed, and InnBucks and O
 
 ### Live findings, Section 6 (test mode, 2026-12-21)
 
-The three read-only `All()` tests ran with Keith's OK, filtered to charges created up to yesterday (UTC+2).
+The three read-only `All()` tests ran filtered to charges created up to yesterday (UTC+2).
 - **`All()` follows cursors correctly.** At 2 per page it gave the same 6 charges, in the same order, as one `List` page of 6.
 - **The last page is a clean end.** A walk at 3 per page reached its last page through two cursors: 2 items, `has_next_page: false`, `has_previous_page: true`, and a non-null `end_cursor`. A single last page is the same, apart from `has_previous_page: false`. `All()` gave the same 8 charges with no error.
 - **Refunds and checkout sessions** had no items up to yesterday, so only their empty walk is proven live.
@@ -352,7 +352,7 @@ Build order: transport + errors + types → charges (the full lifecycle) → web
 
 The OpenAPI file closed the schema gaps: payment-method shapes, the O’mari OTP field, line items, the `cs_` prefix, result ordering and error statuses. What remains is behaviour neither source pins down, and disagreements between them. Each item needs a test-mode check or an answer from team@payonify.com.
 
-- [ ] O'mari confirm with an OTP: the schema marks `omari.mobile_number` required, but the confirm example sends only `otp`. The SDK follows the example. Not checked yet: O'mari isn't enabled on Keith's test project (422 `invalid_payment_method`).
+- [ ] O'mari confirm with an OTP: the schema marks `omari.mobile_number` required, but the confirm example sends only `otp`. The SDK follows the example. Not checked yet: O'mari isn't enabled on the test project (422 `invalid_payment_method`).
 - [x] Unknown `status` or `currency` filter: 200 with an empty list, no 422 (live, 2026-12-19). The SDK refuses unknown values.
 - [x] Is `failure_code` ever set on `Charges.Get`? On 2026-12-19 it stayed `""` even 10 s after `failed`. On 2026-12-21 it was `payment_failed` on first sight, so Payonify seems to have fixed it. The webhook carries it too.
 - [ ] Enable B2C on the test project so that payouts, transfers and reversals can be tested live. Is the project standard or Relay? Ask team@payonify.com.

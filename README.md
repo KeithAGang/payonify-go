@@ -15,7 +15,7 @@ An unofficial Go SDK for the [Payonify](https://docs.payonify.com) payments API.
 
 ## Install
 
-You need Go 1.26 or newer.
+You need Go 1.26 or newer, the oldest release the Go team still supports.
 
 ```
 go get github.com/KeithAGang/payonify-go
@@ -204,7 +204,7 @@ if e, ok := errors.AsType[*payonify.Error](err); ok {
 | `*ValidationError` | The request is wrong. Nothing was sent. |
 | `*Error` | Payonify refused the request |
 | `*TransportError` | The network failed. **The payment may still have gone through**, so retry with the same idempotency key. |
-| `*DecodeError` | Payonify's answer couldn't be read. After a POST, treat it like a `*TransportError`. |
+| `*DecodeError` | Payonify's answer arrived but didn't have the expected shape. After a POST, treat it like a `*TransportError`. |
 | `*PagingError` | `All` was given a page it can't follow. The items so far are valid. |
 
 Your secret key never appears in an error or a log line.
@@ -250,8 +250,6 @@ The unproven parts are tested against the [OpenAPI spec](api/openapi.yaml) and m
 
 **Known gaps in the SDK**
 
-- When `Checkout.Sessions.Get` gives up on a session you have just created, the error says `Attempts: 1` even though it tried 4 times.
-- Refund metadata is limited to 5 keys, although Payonify's spec sets no limit there.
 - If a webhook body can't be decoded, the error calls it a "response".
 
 **Where Payonify is unclear**
@@ -261,14 +259,22 @@ The unproven parts are tested against the [OpenAPI spec](api/openapi.yaml) and m
 
 **Not covered:** settlements, payment links and bulk payouts, because Payonify has no public API for them.
 
+## Design choices
+
+- **List filters are closed sets.** Payonify answers an unknown filter value with an empty list, which looks like "no payments". The SDK refuses it instead. Currencies and statuses elsewhere are open, so new values work without an upgrade.
+- **`payonify.Bool` instead of `bool`.** Payonify sends `"true"` and `"false"` as strings. The type works in an `if`; elsewhere, use `bool(ch.Paid)`.
+- **Retries reuse the same idempotency key.** Lost connections, timeouts, answers cut off midway, 429 and most 5xx are retried, up to 2 times by default. Other refusals, and calls you cancel, aren't. Set `WithMaxRetries(0)` to turn retries off.
+- **Plain `http://` works only for localhost, or for a mock server with test keys.** Live keys never leave over plain http.
+
 ## Help wanted
 
 I'm looking for Go developers, especially in Zimbabwe, to try this and review it. The most useful things you can do:
 
 1. **Run the unproven parts.** If your Payonify test project has payouts, Relay transfers, InnBucks or O'mari enabled, run the live tests and tell me what broke.
 2. **Pay a test checkout**, by card if you can, and check that the webhook decodes.
-3. **Review the money paths:** [`send.go`](send.go) (retries and idempotency), [`webhook/verify.go`](webhook/verify.go) (signatures) and [`charge_service.go`](charge_service.go).
-4. **Build something small with it** and tell me where the API is awkward. It's much easier to change before v1.0.0.
+3. **Is the retry and idempotency handling safe for real money?** Start with [`send.go`](send.go), [`response.go`](response.go) and [`transport.go`](transport.go), then check signatures in [`webhook/verify.go`](webhook/verify.go).
+4. **Is `payonify.Bool` annoying in practice?** See [Design choices](#design-choices).
+5. **Build something small with it** and tell me where the API is awkward. It's much easier to change before v1.0.0.
 
 **Never put keys, webhook secrets or customer details in an issue or a pull request.**
 

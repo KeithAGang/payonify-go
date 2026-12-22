@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The one gate every task must pass. Runs on Go 1.26.12 (the module floor), not the newer local Go.
+# The one gate every change must pass. Runs on Go 1.26.12 (the module floor), not the newer local Go.
+# Set CHECK_GO to run it on another toolchain, for example CHECK_GO=go1.27.5 scripts/check.sh.
 # Stops at the first failing check; the last "==>" header printed names it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -7,10 +8,10 @@ cd "$(dirname "$0")/.."
 STATICCHECK_VERSION=v0.8.2
 GOVULNCHECK_VERSION=v1.11.0
 
-export GOTOOLCHAIN=go1.26.12
+export GOTOOLCHAIN=${CHECK_GO:-go1.26.12}
 got=$(go env GOVERSION)
-if [ "$got" != "go1.26.12" ]; then
-  echo "wrong Go toolchain: want go1.26.12, got $got" >&2
+if [ "$got" != "$GOTOOLCHAIN" ]; then
+  echo "wrong Go toolchain: want $GOTOOLCHAIN, got $got" >&2
   exit 1
 fi
 

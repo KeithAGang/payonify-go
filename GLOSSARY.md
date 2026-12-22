@@ -1,6 +1,6 @@
 # Payonify payments
 
-The language of the Payonify payments API as this SDK speaks it: who pays, who gets paid, and how money moves between them. Where the API names a concept, its word wins, so Go names can mirror the wire. Our own terms fill only the gaps the API never names. Settled with Keith 2026-12-19.
+The language of the Payonify payments API as this SDK speaks it: who pays, who gets paid, and how money moves between them. Where the API names a concept, its word wins, so Go names can mirror the wire. Our own terms fill only the gaps the API never names. Settled 2026-12-19.
 
 ## Relationships
 
