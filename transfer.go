@@ -1,6 +1,7 @@
 package payonify
 
 import (
+	"errors"
 	"log/slog"
 	"strconv"
 )
@@ -43,7 +44,7 @@ type Transfer struct {
 	LastResponse   *LastResponse `json:"-"`
 }
 
-func (t *Transfer) missing() (field, want, why string) { return missingID(t.ID) }
+func (t *Transfer) missing() *DecodeError { return missingID(t.ID) }
 
 // LogValue logs only the facts that are safe: never the description, the metadata or the destination details,
 // which hold the recipient's name and number.
@@ -84,6 +85,14 @@ type RelayBalance struct {
 	Livemode     Bool               `json:"livemode"`
 	Balances     []RelayBalancePool `json:"balances"`
 	LastResponse *LastResponse      `json:"-"`
+}
+
+// missing refuses an answer that is not a balance at all, which would otherwise read as no funds.
+func (b *RelayBalance) missing() *DecodeError {
+	if b.Object == "" && b.Balances == nil {
+		return &DecodeError{Field: "balances", Want: "a list", Got: "nothing", Err: errors.New("balances is missing")}
+	}
+	return nil
 }
 
 // LogValue logs each pool's provider, currency and amounts, which are not personal data.

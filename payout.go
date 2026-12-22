@@ -1,6 +1,9 @@
 package payonify
 
-import "log/slog"
+import (
+	"errors"
+	"log/slog"
+)
 
 // PayoutStatus is where a payout is in its life. It is an open set: unknown values decode as they are.
 type PayoutStatus string
@@ -32,7 +35,7 @@ type Payout struct {
 	LastResponse       *LastResponse             `json:"-"`
 }
 
-func (p *Payout) missing() (field, want, why string) { return missingID(p.ID) }
+func (p *Payout) missing() *DecodeError { return missingID(p.ID) }
 
 // LogValue logs only the facts that are safe: never the description, the metadata or the destination details,
 // which hold the recipient's name and number.
@@ -69,6 +72,14 @@ type RecipientCheck struct {
 	Valid        bool          `json:"valid"`
 	Recipient    *Recipient    `json:"recipient"`
 	LastResponse *LastResponse `json:"-"`
+}
+
+// missing refuses anything but valid: true, so an empty answer never reads as a checked recipient.
+func (r *RecipientCheck) missing() *DecodeError {
+	if !r.Valid {
+		return &DecodeError{Field: "valid", Want: "true", Got: "false or nothing", Err: errors.New("valid is missing or false")}
+	}
+	return nil
 }
 
 // LogValue logs only valid and the account status: never the recipient's name or number.

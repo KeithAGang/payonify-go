@@ -32,7 +32,7 @@ type Refund struct {
 	LastResponse  *LastResponse  `json:"-"`
 }
 
-func (r *Refund) missing() (field, want, why string) { return missingID(r.ID) }
+func (r *Refund) missing() *DecodeError { return missingID(r.ID) }
 
 // LogValue logs only the facts that are safe: never the reason, the metadata or the refund details,
 // which hold free text and a customer's number.

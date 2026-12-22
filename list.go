@@ -2,6 +2,7 @@ package payonify
 
 import (
 	"context"
+	"errors"
 	"iter"
 	"maps"
 	"net/http"
@@ -82,11 +83,11 @@ type List[T any] struct {
 }
 
 // missing refuses an answer that is not a list at all, which would otherwise read as an empty one.
-func (l *List[T]) missing() (field, want, why string) {
+func (l *List[T]) missing() *DecodeError {
 	if l.Object == "" && l.Data == nil {
-		return "data", "a list", "data is missing"
+		return &DecodeError{Field: "data", Want: "a list", Got: "nothing", Err: errors.New("data is missing")}
 	}
-	return "", "", ""
+	return nil
 }
 
 const allPageSize = "100"

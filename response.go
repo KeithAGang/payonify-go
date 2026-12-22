@@ -50,8 +50,9 @@ func readResponse(k *call, resp *http.Response, out any) (*LastResponse, error) 
 		return nil, &DecodeError{Op: k.op, Field: field, Want: want, Got: got, Snippet: snippet(body), RequestID: id, Err: err}
 	}
 	if a, ok := out.(answer); ok {
-		if field, want, why := a.missing(); field != "" {
-			return nil, &DecodeError{Op: k.op, Field: field, Want: want, Got: "nothing", Snippet: snippet(body), RequestID: id, Err: errors.New(why)}
+		if e := a.missing(); e != nil {
+			e.Op, e.Snippet, e.RequestID = k.op, snippet(body), id
+			return nil, e
 		}
 	}
 	return last, nil
@@ -59,15 +60,15 @@ func readResponse(k *call, resp *http.Response, out any) (*LastResponse, error) 
 
 // answer is a decoded response that can tell it isn't the object asked for, such as {} or null.
 type answer interface {
-	// missing names the part that is absent. An empty field means nothing is.
-	missing() (field, want, why string)
+	// missing describes the part that is absent (Field, Want, Got and Err), or returns nil.
+	missing() *DecodeError
 }
 
-func missingID(id string) (field, want, why string) {
+func missingID(id string) *DecodeError {
 	if id == "" {
-		return "id", "a non-empty string", "id is missing or empty"
+		return &DecodeError{Field: "id", Want: "a non-empty string", Got: "nothing", Err: errors.New("id is missing or empty")}
 	}
-	return "", "", ""
+	return nil
 }
 
 // bodyReadError is a response whose body didn't arrive in full. attempt turns it into a

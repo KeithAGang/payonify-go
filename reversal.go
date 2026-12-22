@@ -37,7 +37,7 @@ type Reversal struct {
 	LastResponse   *LastResponse `json:"-"`
 }
 
-func (r *Reversal) missing() (field, want, why string) { return missingID(r.ID) }
+func (r *Reversal) missing() *DecodeError { return missingID(r.ID) }
 
 // LogValue logs only the facts that are safe: never the reason or the reversal details, which hold the
 // customer's name and number.

@@ -81,7 +81,7 @@ type Charge struct {
 	LastResponse         *LastResponse         `json:"-"`
 }
 
-func (c *Charge) missing() (field, want, why string) { return missingID(c.ID) }
+func (c *Charge) missing() *DecodeError { return missingID(c.ID) }
 
 // LogValue logs only the facts that are safe: no client secret and no customer data.
 func (c Charge) LogValue() slog.Value {

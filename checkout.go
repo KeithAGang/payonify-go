@@ -112,7 +112,7 @@ type LineItem struct {
 	Images      []string `json:"images"`
 }
 
-func (s *CheckoutSession) missing() (field, want, why string) { return missingID(s.ID) }
+func (s *CheckoutSession) missing() *DecodeError { return missingID(s.ID) }
 
 // LogValue logs only the facts that are safe: no client secret, URLs, email, references, shipping,
 // metadata or line items.

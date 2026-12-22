@@ -98,3 +98,65 @@ func TestListShape(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateRecipientRefusesAnythingButValid(t *testing.T) {
+	ctx := context.Background()
+	dest := EcoCashDestination("0772 111 111")
+	calls := map[string]func(*Client) (*RecipientCheck, error){
+		"Payouts.ValidateRecipient":   func(c *Client) (*RecipientCheck, error) { return c.Payouts.ValidateRecipient(ctx, dest) },
+		"Transfers.ValidateRecipient": func(c *Client) (*RecipientCheck, error) { return c.Transfers.ValidateRecipient(ctx, dest) },
+	}
+	for op, call := range calls {
+		for _, body := range []string{`{}`, `null`, `{"error":{"code":"x"}}`, `{"valid":false}`, `{"valid":null}`} {
+			t.Run(op+" "+body, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					f := newFake(t, step{status: 200, body: body, reqID: "req_s"})
+					got, err := call(newTestClient(t, f, &jit{}))
+					e, ok := errors.AsType[*DecodeError](err)
+					if !ok || got != nil {
+						t.Fatalf("got %v, %T %v, want nil and a *DecodeError", got, err, err)
+					}
+					if e.Op != op || e.Field != "valid" || e.Want != "true" || e.Got != "false or nothing" ||
+						e.RequestID != "req_s" || e.Err == nil || e.Err.Error() != "valid is missing or false" {
+						t.Errorf("got %#v", e)
+					}
+					if f.attempts() != 1 {
+						t.Errorf("attempts = %d, want 1", f.attempts())
+					}
+				})
+			})
+		}
+	}
+}
+
+func TestBalanceShape(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		ok   bool
+	}{
+		{`{}`, false},
+		{`null`, false},
+		{`{"error":{"code":"x"}}`, false},
+		{`{"object":"balance","balances":[]}`, true},
+		{`{"object":"balance","balances":null}`, true},
+		{`{"balances":[]}`, true},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				f := newFake(t, step{status: 200, body: tc.body})
+				got, err := newTestClient(t, f, &jit{}).Transfers.Balance(context.Background())
+				if tc.ok {
+					if err != nil || got == nil {
+						t.Errorf("got %v, %v", got, err)
+					}
+					return
+				}
+				e, ok := errors.AsType[*DecodeError](err)
+				if !ok || got != nil || e.Op != "Transfers.Balance" || e.Field != "balances" || e.Want != "a list" || e.Got != "nothing" ||
+					e.Err == nil || e.Err.Error() != "balances is missing" || IsOutcomeUnknown(err) {
+					t.Errorf("got %v, err = %#v", got, err)
+				}
+			})
+		})
+	}
+}
