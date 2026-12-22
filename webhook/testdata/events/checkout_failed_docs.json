@@ -1,0 +1,37 @@
+{
+  "id": "evt_test_checkout_failed_docs",
+  "type": "checkout.failed",
+  "object": "event",
+  "created": 1793042537,
+  "livemode": "false",
+  "data": {
+    "object": {
+      "id": "cs_igdqtivdc7opstfjxfl4fdzd",
+      "object": "checkout_session",
+      "status": "failed",
+      "checkout_status": "open",
+      "paid": false,
+      "amount": {
+        "value": 7500,
+        "currency": "usd"
+      },
+      "payment_method": "mobile_money",
+      "payment_link": "plink_4o72s5sy4avni6t6aldiza4i",
+      "collected_information": {
+        "email": "rudo@example.com",
+        "name": "Rudo Moyo",
+        "custom": {
+          "table": "Moyo family"
+        },
+        "consent": {
+          "terms_of_service": "accepted",
+          "terms_url": "https://maitino.co.zw/terms",
+          "accepted_at": "2026-10-24T17:22:17Z"
+        }
+      },
+      "failure_code": "payment_declined",
+      "failure_reason": "The customer has insufficient funds",
+      "metadata": null
+    }
+  }
+}

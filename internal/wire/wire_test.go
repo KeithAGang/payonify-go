@@ -20,6 +20,9 @@ func TestSnippet(t *testing.T) {
 		{"two keys", `{"client_secret":"one","n":{"client_secret":"two"}}`, `{"client_secret":"` + R + `","n":{"client_secret":"` + R + `"}}`},
 		{"cut by end of input", `{"id":"x","client_secret":"abcdef`, `{"id":"x","client_secret":"` + R},
 		{"null untouched", `{"client_secret":null}`, `{"client_secret":null}`},
+		{"collected information and the rest", `{"id":"x","collected_information":{"email":"a@b.c","custom":{"t":"}"}},"n":1}`, `{"id":"x","collected_information":` + R},
+		{"collected information spaced", "{\"collected_information\" :\n  {\"name\":\"n\"}}", "{\"collected_information\" :\n  " + R},
+		{"collected information null", `{"collected_information":null,"n":1}`, `{"collected_information":null,"n":1}`},
 		{"empty", ``, ``},
 	}
 	for _, tt := range tests {

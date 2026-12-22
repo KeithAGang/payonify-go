@@ -30,11 +30,17 @@ func Failure(err error) (field, want, got string) {
 // clientSecretValue matches a "client_secret" string value, including one the input cuts off.
 var clientSecretValue = regexp.MustCompile(`(?s)("client_secret"\s*:\s*")(?:[^"\\]|\\.?)*("?)`)
 
+// collectedInfo matches a "collected_information" value that isn't null, and everything after it: it
+// is what a customer typed on a payment link, and it nests, so its end can't be matched.
+var collectedInfo = regexp.MustCompile(`(?s)("collected_information"\s*:\s*)[^n\s].*`)
+
 // Snippet returns at most 256 bytes of b as valid UTF-8, cut on a rune boundary, with "…" if cut.
-// Every client_secret value is replaced with [redacted] before the cut.
+// Before the cut, every client_secret value is replaced with [redacted], and so is everything from the
+// value of collected_information on.
 func Snippet(b []byte) string {
 	s := strings.ToValidUTF8(string(b), "�")
 	s = clientSecretValue.ReplaceAllString(s, "${1}[redacted]${2}")
+	s = collectedInfo.ReplaceAllString(s, "${1}[redacted]")
 	if len(s) <= 256 {
 		return s
 	}

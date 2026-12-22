@@ -122,15 +122,69 @@ func (e *Event) Refund() (*payonify.Refund, error) {
 }
 
 // CheckoutSession decodes data.object of a checkout.* event. Each call returns a new *CheckoutSession,
-// with LastResponse nil. A checkout.failed can be followed by a checkout.succeeded for the same session,
-// and created is in whole seconds, so events can't be ordered reliably. Call Checkout.Sessions.Get for
-// the current state before acting.
+// with LastResponse nil.
+//
+// Payonify documents two shapes for this object: the API's session, and one that says checkout_status,
+// status (the payment's) and amount. Both give the same fields here, with the meanings
+// Checkout.Sessions.Get gives them. No real checkout event has been seen yet. The second shape also has
+// paid, payment_method and collected_information, which have no field; they are in RawObject.
+//
+// A checkout.failed can be followed by a checkout.succeeded for the same session, and created is in
+// whole seconds, so events can't be ordered reliably. Call Checkout.Sessions.Get for the current state
+// before acting.
 func (e *Event) CheckoutSession() (*payonify.CheckoutSession, error) {
 	var cs payonify.CheckoutSession
 	if err := e.decodeObject("CheckoutSession", "checkout.", &cs); err != nil {
 		return nil, err
 	}
+	var extra checkoutExtra
+	if err := e.decodeObject("CheckoutSession", "checkout.", &extra); err != nil {
+		return nil, hideTypeNames(err)
+	}
+	extra.apply(&cs)
 	return &cs, nil
+}
+
+// checkoutExtra holds the fields that only the second documented shape of a checkout event has.
+type checkoutExtra struct {
+	CheckoutStatus payonify.CheckoutSessionStatus `json:"checkout_status"`
+	Amount         *checkoutAmount                `json:"amount"`
+	AmountTotal    *int64                         `json:"amount_total"` // nil when the event has none
+}
+
+type checkoutAmount struct {
+	Value    int64             `json:"value"`
+	Currency payonify.Currency `json:"currency"`
+}
+
+func (x checkoutExtra) apply(cs *payonify.CheckoutSession) {
+	if x.CheckoutStatus != "" {
+		// In this shape status is the payment's status, not the session's.
+		if cs.PaymentStatus == "" {
+			cs.PaymentStatus = payonify.CheckoutPaymentStatus(cs.Status)
+		}
+		cs.Status = x.CheckoutStatus
+	}
+	if x.Amount != nil {
+		if x.AmountTotal == nil {
+			cs.AmountTotal = x.Amount.Value
+		}
+		if cs.Currency == "" {
+			cs.Currency = x.Amount.Currency
+		}
+	}
+}
+
+// hideTypeNames keeps unexported type names out of a decode error. The decoder's own error holds them,
+// so it is replaced.
+func hideTypeNames(err error) error {
+	if de, ok := errors.AsType[*payonify.DecodeError](err); ok {
+		if strings.HasPrefix(de.Want, "webhook.") {
+			de.Want = "a JSON object"
+		}
+		de.Err = errors.New("data.object has a field of the wrong JSON type")
+	}
+	return err
 }
 
 // decodeObject decodes data.object into out, or says the event is not a prefix* event.
