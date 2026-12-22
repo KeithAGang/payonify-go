@@ -54,7 +54,7 @@ type ChargeListParams struct {
 	Status    ChargeStatus
 	Currency  Currency
 	StartDate Date // created on or after this day (UTC+2)
-	EndDate   Date // created on or before this day (UTC+2)
+	EndDate   Date // created before this day (UTC+2): Payonify documents it as included, but leaves it out
 }
 
 func (p ChargeCreateParams) validate() []Problem {

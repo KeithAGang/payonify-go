@@ -250,7 +250,7 @@ It can also sign webhooks for your handler (`NewWebhookRequest`), and it names P
 | Confirm, cancel, get, list and page charges | Proven |
 | EcoCash refunds | Proven |
 | Checkout sessions: create, get, list and expire | Proven |
-| Webhooks: `charge.succeeded`, `charge.failed`, `refund.succeeded` | Proven on 26 real deliveries |
+| Webhooks: `charge.succeeded`, `charge.failed`, `refund.succeeded` | Proven on 35 real deliveries |
 | A paid checkout and its webhooks | **Not proven** |
 | Card payments | **Not proven**: cards run only in live mode |
 | InnBucks and O'mari charges | **Not proven**: not enabled on the test project |
@@ -267,6 +267,7 @@ Payonify documents two shapes for checkout events; the SDK reads both, and neith
 
 **Where Payonify is unclear**
 
+- **`EndDate` leaves out the day you give it**, although Payonify's docs say it's included. In test mode, refunds made on 21 December were missing from a list ending on 21 December. To include a day, pass the day after it. The SDK sends your date unchanged, so check this again if Payonify fixes it.
 - The spec contradicts itself on whether confirming an O'mari charge needs the mobile number. The SDK sends only the OTP, as the spec's example does.
 - A second refund of the same charge is usually refused, but once it was accepted without creating a new refund. Don't treat a success there as a second refund.
 - `Livemode` doesn't say whether a payment is real: Payonify's spec says it describes the API's environment, not your key or the object. Use separate webhook URLs for your test and live projects.
