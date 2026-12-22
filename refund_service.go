@@ -18,8 +18,10 @@ type RefundService struct{ c *Client }
 // original answer. A charge can be refunded only once: a repeat with a fresh key has been
 // answered both with 422 charge_already_refunded and with a 2xx, but never with a second refund (seen live
 // 2026-12-21), so don't treat a 2xx on a repeat as a new refund. To find the refund, read
-// Charges.Get(id).RefundReference, since Refunds.List has no charge filter. InnBucks charges can't be
-// refunded through the API (refund_not_supported).
+// Charges.Get(id).RefundReference, since Refunds.List has no charge filter.
+//
+// Only EcoCash and O'mari payments can be refunded through the API. OneMoney, InnBucks and card payments
+// get refund_not_supported.
 //
 // The refund's Amount is what the customer paid, fee included, so it can be more than the charge's.
 func (s *RefundService) Create(ctx context.Context, params *RefundCreateParams, opts ...RequestOption) (*Refund, error) {

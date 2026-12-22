@@ -14,7 +14,7 @@ import (
 type numberCase struct {
 	name, got, want string
 	seen            bool
-	phone           string // "ecocash", "onemoney", "payout" or "" for the OTP
+	phone           string // "ecocash", "onemoney", "omari", "payout" or "" when it isn't a number
 }
 
 func numberCases() []numberCase {
@@ -27,6 +27,9 @@ func numberCases() []numberCase {
 		{"OneMoneyChargeSucceedsSlowly", OneMoneyChargeSucceedsSlowly, "713111112", false, "onemoney"},
 		{"OneMoneyChargeFails", OneMoneyChargeFails, "713111113", false, "onemoney"},
 		{"OmariTestOTP", OmariTestOTP, "123456", false, ""},
+		{"OmariNoAccount", OmariNoAccount, "771119999", false, "omari"},
+		{"InnBucksTotalExpires", strconv.FormatInt(InnBucksTotalExpires, 10), "513", false, ""},
+		{"InnBucksTotalUnavailable", strconv.FormatInt(InnBucksTotalUnavailable, 10), "509", false, ""},
 		{"EcoCashPayoutSucceeds", EcoCashPayoutSucceeds, "772111111", false, "payout"},
 		{"EcoCashPayoutSucceedsJaneSmith", EcoCashPayoutSucceedsJaneSmith, "772111112", false, "payout"},
 		{"EcoCashPayoutInsufficientBalance", EcoCashPayoutInsufficientBalance, "772111113", false, "payout"},
@@ -47,7 +50,7 @@ func TestNumberValues(t *testing.T) {
 func TestNumbersPassThroughHelpers(t *testing.T) {
 	for _, c := range numberCases() {
 		if c.phone == "" {
-			continue // an OTP is not a phone number
+			continue // an OTP and an amount are not phone numbers
 		}
 		if got, ok := payonify.LocalNumber(c.got); !ok || got != c.got {
 			t.Errorf("%s: LocalNumber(%q) = %q, %v", c.name, c.got, got, ok)
@@ -60,6 +63,10 @@ func TestNumbersPassThroughHelpers(t *testing.T) {
 		case "onemoney":
 			if pm := payonify.OneMoney(c.got); pm.MobileMoney == nil || pm.MobileMoney.OneMoney == nil || pm.MobileMoney.OneMoney.MobileNumber != c.got {
 				t.Errorf("%s: OneMoney changed the number: %+v", c.name, pm)
+			}
+		case "omari":
+			if pm := payonify.Omari(c.got); pm.MobileMoney == nil || pm.MobileMoney.Omari == nil || pm.MobileMoney.Omari.MobileNumber != c.got {
+				t.Errorf("%s: Omari changed the number: %+v", c.name, pm)
 			}
 		case "payout":
 			if d := payonify.EcoCashDestination(c.got); d == nil || d.MobileMoney == nil || d.MobileMoney.EcoCash == nil || d.MobileMoney.EcoCash.MobileNumber != c.got {
@@ -115,5 +122,13 @@ func TestNumberDocMarkers(t *testing.T) {
 	}
 	if found != len(want) {
 		t.Errorf("found %d exported consts, want %d", found, len(want))
+	}
+}
+
+// The examples are amounts in cents that end the way the rule says.
+func TestInnBucksTotals(t *testing.T) {
+	var expires, unavailable int64 = InnBucksTotalExpires, InnBucksTotalUnavailable
+	if expires%100 != 13 || unavailable%100 != 9 {
+		t.Errorf("totals %d and %d must end in 13 and 09", expires, unavailable)
 	}
 }

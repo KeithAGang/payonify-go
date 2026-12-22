@@ -66,7 +66,7 @@ The charge isn't paid yet: the customer still has to approve it on their phone. 
 - **Money is always an `int64` in minor units.** `1000` is $10.00.
 - **Phone numbers** can be written as `0771111111`, `+263 77 111 1111` or `771111111`.
 - **Other providers:** use `payonify.OneMoney(number)`, `payonify.InnBucks()` or `payonify.Omari(number)`.
-- **Cards** go through a checkout session.
+- **Cards** go through a checkout session, and only in live mode.
 
 ### Don't charge twice
 
@@ -168,6 +168,8 @@ fmt.Println(re.ID, re.Status, re.Amount.Value)
 
 A refund returns everything the customer paid, fee included, so it can be more than the charge.
 
+Only EcoCash and O'mari payments can be refunded through the API. OneMoney, InnBucks and card payments get `refund_not_supported`; contact Payonify support to return one of those.
+
 ## Payouts
 
 > Payouts, transfers and reversals have never succeeded against the real API. See [Limitations](#limitations).
@@ -236,7 +238,7 @@ func TestCheckout(t *testing.T) {
 }
 ```
 
-It can also sign webhooks for your handler (`NewWebhookRequest`), and it names Payonify's test phone numbers (`EcoCashChargeSucceeds` and others). It doesn't enforce Payonify's rules, so a passing test shows only that your code handles the answers you scripted.
+It can also sign webhooks for your handler (`NewWebhookRequest`), and it names Payonify's test numbers and amounts (`EcoCashChargeSucceeds` and others). It doesn't enforce Payonify's rules, so a passing test shows only that your code handles the answers you scripted.
 
 ## Limitations
 
@@ -250,12 +252,14 @@ It can also sign webhooks for your handler (`NewWebhookRequest`), and it names P
 | Checkout sessions: create, get, list and expire | Proven |
 | Webhooks: `charge.succeeded`, `charge.failed`, `refund.succeeded` | Proven on 26 real deliveries |
 | A paid checkout and its webhooks | **Not proven** |
-| Card payments and card refunds | **Not proven** |
+| Card payments | **Not proven**: cards run only in live mode |
 | InnBucks and O'mari charges | **Not proven**: not enabled on the test project |
 | Payouts, transfers, balance and reversals | **Not proven**: every call got a 403, as the test project can't pay out |
 | All other webhook events | **Not proven** |
 
 The unproven parts are tested against the [OpenAPI spec](api/openapi.yaml) and made-up responses only.
+
+Payonify documents two shapes for checkout events; the SDK reads both, and neither has been seen live.
 
 **Known gaps in the SDK**
 
@@ -282,7 +286,7 @@ The unproven parts are tested against the [OpenAPI spec](api/openapi.yaml) and m
 I'm looking for Go developers, especially in Zimbabwe, to try this and review it. The most useful things you can do:
 
 1. **Run the unproven parts.** If your Payonify test project has payouts, Relay transfers, InnBucks or O'mari enabled, run the live tests and tell me what broke.
-2. **Pay a test checkout**, by card if you can, and check that the webhook decodes.
+2. **Pay a test checkout** with mobile money (cards run only in live mode), and check that the webhook decodes.
 3. **Is the retry and idempotency handling safe for real money?** Start with [`send.go`](send.go), [`response.go`](response.go) and [`transport.go`](transport.go), then check signatures in [`webhook/verify.go`](webhook/verify.go).
 4. **Is `payonify.Bool` annoying in practice?** See [Design choices](#design-choices).
 5. **Build something small with it** and tell me where the API is awkward. It's much easier to change before v1.0.0.

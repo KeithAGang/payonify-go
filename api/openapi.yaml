@@ -287,7 +287,8 @@ components:
             Contains information about mobile money payment methods.
             Supported providers are EcoCash, OneMoney, InnBucks and O'mari. If one of them
             isn't enabled on your account yet, the charge is refused with
-            `invalid_payment_method`.
+            `invalid_payment_method`. If you have switched it off for the project in the
+            dashboard, the charge is refused with `payment_method_turned_off`.
           properties:
             ecocash:
               type: object
@@ -691,6 +692,11 @@ components:
 
                 The merchant fields (`merchant_code`, `merchant_number`, `merchant_name`, `head_name`)
                 are only included for EcoCash and OneMoney.
+
+                They describe the line the money was paid to. When that is your own number
+                you get its details. When the payment went through Payonify's line,
+                `merchant_name` and `head_name` are `Payonify` and `merchant_code` and
+                `merchant_number` are `null`.
               properties:
                 brand:
                   type: string
@@ -722,13 +728,15 @@ components:
                   type: [string, "null"]
                   description: |
                     The mobile money merchant code. This is the unique identifier for
-                    the merchant in the mobile money provider's system.
+                    the merchant in the mobile money provider's system. `null` when the
+                    payment went through Payonify's line.
                   example: "019919"
                 merchant_number:
                   type: [string, "null"]
                   description: |
                     The mobile money merchant number. This is the phone number associated
-                    with the merchant account.
+                    with the merchant account. `null` when the payment went through
+                    Payonify's line.
                   example: "783361344"
                 merchant_name:
                   type: [string, "null"]
@@ -1112,22 +1120,25 @@ components:
                     phone number to which the funds were refunded.
                   example: "772111111"
                 merchant_code:
-                  type: string
+                  type: [string, "null"]
                   description: |
                     The mobile money merchant code. This is the unique identifier for
-                    the merchant in the mobile money provider's system.
+                    the merchant in the mobile money provider's system. `null` when the
+                    refund went through Payonify's line.
                   example: "019919"
                 merchant_number:
-                  type: string
+                  type: [string, "null"]
                   description: |
                     The mobile money merchant number. This is the phone number associated
-                    with the merchant account.
+                    with the merchant account. `null` when the refund went through
+                    Payonify's line.
                   example: "783361344"
                 merchant_name:
                   type: string
                   description: |
                     The mobile money merchant name. This is the name of the merchant
-                    as registered with the mobile money provider.
+                    as registered with the mobile money provider, or `Payonify` when the
+                    refund went through Payonify's line.
                   example: Test Merchant
                 head_name:
                   type: string
@@ -1459,8 +1470,10 @@ components:
           description: |
             A list of the types of payment methods this Checkout Session can accept.
             If omitted, all active payment methods for the selected currency will be used.
-            Listing a method that isn't available on your account is refused. You can list up
-            to 8 methods.
+            Listing a method that isn't available on your account is refused. A method you have
+            switched off for the project in the dashboard is left out, and the session is created
+            with the rest; the request is only refused when none of the listed methods is on.
+            You can list up to 8 methods.
 
             Available payment methods:
             - `ecocash`: Mobile money via Econet EcoCash
@@ -3497,8 +3510,9 @@ paths:
 
         On a Relay project, the refund is paid from the funds you've collected, so you need
         enough `available` funds to cover it. A charge can only be refunded once, and only
-        charges that actually collected money can be refunded. InnBucks payments can't be
-        refunded through the API, and an O'mari charge can only be refunded once it has succeeded.
+        charges that actually collected money can be refunded. Only EcoCash and O'mari payments
+        can be refunded through the API: OneMoney, InnBucks and card payments are refused with
+        `refund_not_supported`. An O'mari charge can only be refunded once it has succeeded.
 
         ### Request Body Example
         ```json

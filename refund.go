@@ -14,8 +14,8 @@ const (
 	RefundStatusFailed RefundStatus = "failed"
 )
 
-// Refund returns a charge's money to the customer. Nullable fields decode to "" or nil, and unknown
-// fields are ignored.
+// Refund returns a charge's money to the customer. Only EcoCash and O'mari payments can be refunded
+// through the API. Nullable fields decode to "" or nil, and unknown fields are ignored.
 type Refund struct {
 	ID     string `json:"id"`
 	Object string `json:"object"`
@@ -28,7 +28,7 @@ type Refund struct {
 	Metadata      Metadata       `json:"metadata"`
 	FailureCode   string         `json:"failure_code"`
 	FailureReason string         `json:"failure_reason"`
-	RefundDetails *RefundDetails `json:"refund_details"` // nil for O'mari and InnBucks
+	RefundDetails *RefundDetails `json:"refund_details"` // nil for O'mari
 	LastResponse  *LastResponse  `json:"-"`
 }
 
@@ -54,21 +54,23 @@ type RefundDetails struct {
 	Card        *RefundCardDetails        `json:"card"`
 }
 
-// RefundMobileMoneyDetails describes an EcoCash or OneMoney refund. Type is always "refund".
+// RefundMobileMoneyDetails describes a mobile money refund. Type is always "refund".
 type RefundMobileMoneyDetails struct {
 	Type              string `json:"type"`
 	RefundReference   string `json:"refund_reference"`
 	OriginalReference string `json:"original_reference"`
 	Brand             string `json:"brand"`
 	CustomerNumber    string `json:"customer_number"`
-	MerchantCode      string `json:"merchant_code"`
-	MerchantNumber    string `json:"merchant_number"`
-	MerchantName      string `json:"merchant_name"`
-	HeadName          string `json:"head_name"`
-	Network           string `json:"network"`
+	// MerchantCode and MerchantNumber are "" when the refund went through Payonify's line.
+	MerchantCode   string `json:"merchant_code"`
+	MerchantNumber string `json:"merchant_number"`
+	MerchantName   string `json:"merchant_name"`
+	HeadName       string `json:"head_name"`
+	Network        string `json:"network"`
 }
 
-// RefundCardDetails describes a card refund.
+// RefundCardDetails describes a card refund. Payonify's spec has it, but card payments can't be refunded
+// through the API.
 type RefundCardDetails struct {
 	Brand             string `json:"brand"`
 	Last4             string `json:"last4"`

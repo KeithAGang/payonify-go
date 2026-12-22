@@ -6,8 +6,8 @@
 | --- | --- |
 | Source | https://docs.payonify.com/api/1.0.0/payonify-openapi-spec3.yaml |
 | API version | 1.0.0 |
-| Fetched | 2026-12-18 |
-| sha256 | `e252d51e9d21de65df1677785a7d6e3aed698617dd7915d93116f6edf2dfbe9f` |
+| Fetched | 2026-12-22 |
+| sha256 | `a8813d8529cae22d0e60cca26cc10ebe1ed85fd1765a3c041137973da127b17d` |
 
 The file is byte-identical to the source: LF line endings, not edited. To check for upstream changes:
 

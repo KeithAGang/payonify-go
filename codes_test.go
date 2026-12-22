@@ -13,9 +13,18 @@ import (
 	"testing"
 )
 
-func fileCodes(t *testing.T) []string {
+// The two lists of codes. specCodes holds the codes in the examples of api/openapi.yaml, and a contract
+// test keeps it equal to them. docsCodes holds the others on Payonify's errors page
+// (https://docs.payonify.com/errors, read 2026-12-22), without the codes that only a payment link's own
+// page can produce.
+const (
+	specCodes = "testdata/error_codes.txt"
+	docsCodes = "testdata/error_codes_docs.txt"
+)
+
+func fileCodes(t *testing.T, path string) []string {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/error_codes.txt")
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,22 +67,28 @@ func constCodes(t *testing.T) map[string]string {
 
 func TestCodesFileConstsAndHintsAgree(t *testing.T) {
 	file := map[string]bool{}
-	for _, c := range fileCodes(t) {
-		file[c] = true
+	for path, want := range map[string]int{specCodes: 38, docsCodes: 27} {
+		codes := fileCodes(t, path)
+		if len(codes) != want {
+			t.Errorf("%s has %d codes, want %d", path, len(codes), want)
+		}
+		for _, c := range codes {
+			if file[c] {
+				t.Errorf("code %q is listed twice across %s and %s", c, specCodes, docsCodes)
+			}
+			file[c] = true
+		}
 	}
 	consts := constCodes(t)
 	hintKeys := map[string]bool{}
 	for k := range hints {
 		hintKeys[string(k)] = true
 	}
-	if len(file) != 38 {
-		t.Errorf("testdata/error_codes.txt has %d codes, want 38", len(file))
-	}
 	sets := []struct {
 		name string
 		has  func(string) bool
 	}{
-		{"testdata/error_codes.txt", func(c string) bool { return file[c] }},
+		{"the two code files", func(c string) bool { return file[c] }},
 		{"the ErrorCode consts in codes.go", func(c string) bool { _, ok := consts[c]; return ok }},
 		{"the hints map", func(c string) bool { return hintKeys[c] }},
 	}
@@ -95,7 +110,7 @@ func TestCodesFileConstsAndHintsAgree(t *testing.T) {
 		want := "Code"
 		for _, p := range strings.Split(v, "_") {
 			switch p {
-			case "api", "ip", "b2c":
+			case "api", "ip", "b2c", "otp", "pin":
 				want += strings.ToUpper(p)
 			default:
 				want += strings.ToUpper(p[:1]) + p[1:]
@@ -108,24 +123,43 @@ func TestCodesFileConstsAndHintsAgree(t *testing.T) {
 }
 
 func TestErrorCodesFileSorted(t *testing.T) {
-	raw, err := os.ReadFile("testdata/error_codes.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.HasSuffix(string(raw), "\n") {
-		t.Error("file does not end with a newline")
-	}
-	if strings.HasSuffix(string(raw), "\n\n") {
-		t.Error("file ends with a blank line")
-	}
-	lines := fileCodes(t)
-	for i, l := range lines {
-		if l == "" || strings.TrimSpace(l) != l {
-			t.Errorf("line %d is blank or has stray whitespace: %q", i+1, l)
+	for _, path := range []string{specCodes, docsCodes} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if i > 0 && lines[i-1] >= l {
-			t.Errorf("line %d %q is not after line %d %q (not sorted, or duplicate)", i+1, l, i, lines[i-1])
+		if !strings.HasSuffix(string(raw), "\n") {
+			t.Errorf("%s does not end with a newline", path)
 		}
+		if strings.HasSuffix(string(raw), "\n\n") {
+			t.Errorf("%s ends with a blank line", path)
+		}
+		lines := fileCodes(t, path)
+		for i, l := range lines {
+			if l == "" || strings.TrimSpace(l) != l {
+				t.Errorf("%s line %d is blank or has stray whitespace: %q", path, i+1, l)
+			}
+			if i > 0 && lines[i-1] >= l {
+				t.Errorf("%s line %d %q is not after line %d %q (not sorted, or duplicate)", path, i+1, l, i, lines[i-1])
+			}
+		}
+	}
+}
+
+// A code whose outcome is unknown may have moved money, so its hint must not send anyone to pay again.
+func TestUnknownOutcomeHintsDontStartAgain(t *testing.T) {
+	for _, c := range []ErrorCode{CodeProviderGatewayTimeout, CodeUnexpectedError, CodeProviderUnavailable} {
+		h := hints[c]
+		if h == "" || strings.Contains(h, "new payment") || strings.Contains(h, "new key") || strings.Contains(h, "retry") {
+			t.Errorf("%s: hint = %q", c, h)
+		}
+	}
+}
+
+func TestRefundNotSupportedHint(t *testing.T) {
+	want := "only EcoCash and O'mari payments can be refunded through the API; contact Payonify support for the others"
+	if got := hints[CodeRefundNotSupported]; got != want {
+		t.Errorf("hint = %q, want %q", got, want)
 	}
 }
 

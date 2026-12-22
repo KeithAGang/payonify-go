@@ -17,17 +17,20 @@ type LineItemParams struct {
 
 // CheckoutSessionCreateParams is the request to create a checkout session.
 type CheckoutSessionCreateParams struct {
-	LineItems          []LineItemParams        `json:"line_items"`
-	Mode               CheckoutMode            `json:"mode"`
-	SuccessURL         string                  `json:"success_url"`
-	CancelURL          string                  `json:"cancel_url"`
-	Currency           Currency                `json:"currency"`
-	CustomerEmail      string                  `json:"customer_email,omitempty"`
-	ClientReferenceID  string                  `json:"client_reference_id,omitempty"`
-	Source             Source                  `json:"source,omitempty"`
-	Metadata           Metadata                `json:"metadata,omitempty"`
-	ExpandLineItems    bool                    `json:"-"`
-	SubmitType         SubmitType              `json:"submit_type,omitempty"`
+	LineItems         []LineItemParams `json:"line_items"`
+	Mode              CheckoutMode     `json:"mode"`
+	SuccessURL        string           `json:"success_url"`
+	CancelURL         string           `json:"cancel_url"`
+	Currency          Currency         `json:"currency"`
+	CustomerEmail     string           `json:"customer_email,omitempty"`
+	ClientReferenceID string           `json:"client_reference_id,omitempty"`
+	Source            Source           `json:"source,omitempty"`
+	Metadata          Metadata         `json:"metadata,omitempty"`
+	ExpandLineItems   bool             `json:"-"`
+	SubmitType        SubmitType       `json:"submit_type,omitempty"`
+	// PaymentMethodTypes limits the methods the page offers; nil offers all that are on. A listed method
+	// that is switched off for the project is left out without an error, and the request is refused only
+	// when none of the listed methods is on. The session's PaymentMethodTypes says which it got.
 	PaymentMethodTypes []CheckoutPaymentMethod `json:"payment_method_types,omitempty"`
 	Shipping           *Shipping               `json:"shipping,omitempty"`
 }

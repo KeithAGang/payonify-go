@@ -200,3 +200,22 @@ func TestRefundLogValue(t *testing.T) {
 		t.Errorf("json = %s", jb.String())
 	}
 }
+
+// Payonify sends null when the payment went through its own line rather than the merchant's.
+func TestNullMerchantFieldsDecodeToEmpty(t *testing.T) {
+	const fields = `"merchant_code":null,"merchant_number":null`
+	var rd RefundDetails
+	if err := decodeJSON([]byte(`{"mobile_money":{`+fields+`}}`), &rd); err != nil {
+		t.Fatal(err)
+	}
+	var ch PaymentMethodDetails
+	if err := decodeJSON([]byte(`{"mobile_money":{`+fields+`}}`), &ch); err != nil {
+		t.Fatal(err)
+	}
+	if m := rd.MobileMoney; m == nil || m.MerchantCode != "" || m.MerchantNumber != "" {
+		t.Errorf("refund: %+v", m)
+	}
+	if m := ch.MobileMoney; m == nil || m.MerchantCode != "" || m.MerchantNumber != "" {
+		t.Errorf("charge: %+v", m)
+	}
+}

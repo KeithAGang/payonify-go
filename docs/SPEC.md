@@ -6,7 +6,7 @@ Dec 17, 2026 · @Keith Anesu Gangarahwe
 
 Payonify’s public API has 24 REST endpoints across six resources, plus 13 webhook events it sends to you. All of it is server-side, authenticated with a key pair, and in scope for a zero-dependency Go SDK built on `net/http`. Payment links and settlements are dashboard-only and stay out of scope.
 
-This spec comes from a page-by-page read of [docs.payonify.com](https://docs.payonify.com) (the authentication page was last modified 6 Dec 2026). The official [Node SDK](https://github.com/payonify/payonify-node) served as a cross-check. The OpenAPI 3.1 file (API version 1.0.0) filled the schema gaps, and it wins wherever it disagrees with the prose pages. Where the docs contradict themselves, the spec says so. It does not guess.
+This spec comes from a page-by-page read of [docs.payonify.com](https://docs.payonify.com) (the authentication page was last modified 6 Dec 2026). The pages Payonify changed since were read again on 2026-12-22, and the OpenAPI file was fetched again that day. The official [Node SDK](https://github.com/payonify/payonify-node) served as a cross-check. The OpenAPI 3.1 file (API version 1.0.0) filled the schema gaps, and it wins wherever it disagrees with the prose pages. Where the docs contradict themselves, the spec says so. It does not guess.
 
 **Roles**: what an endpoint is for in a merchant’s flow.
 
@@ -43,11 +43,12 @@ Every request goes to `https://api.payonify.com/v1` over HTTP Basic auth, with t
 | Content type | Requests are `application/json`; responses are JSON | Always set the header; decode strictly enough to catch shape drift |
 | IP allowlist | Optional per project, up to 10 entries. A blocked call returns 401 `ip_not_allowed` even with valid keys | Surface as a typed auth error, not a retryable one |
 | Idempotency | `Idempotency-Key` on every POST. A replay returns the saved status and body, errors included, and ignores changed params. Keys never expire. The spec scopes them to the project; the idempotency page says the API key | Auto-generate a UUID per POST when the caller gives none, and reuse it on retries |
-| Errors | Body is `{"error":{type, code, message, param?, doc_url}}`. `param` is a dot path such as `shipping.address`. Types by status: `invalid_request_error` 400/404/422, `authentication_error` 401/403, `api_error` 500, `gateway_error` 502, `provider_unavailable` 503. The errors page also lists `idempotency_error` and `rate_limit_error` | One `*Error` type with the HTTP status and `x-request-id`; treat `type` as an open set |
+| Errors | Body is `{"error":{type, code, message, param?, doc_url}}`. `param` is a dot path such as `shipping.address`. Types by status: `invalid_request_error` 400/404/422, `authentication_error` 401/403, `api_error` 500, `gateway_error` 502, `provider_unavailable` 503. The errors page also lists `idempotency_error`, `authentication_error` and `rate_limit_error` | One `*Error` type with the HTTP status and `x-request-id`; treat `type` as an open set |
 | Pagination | `first`+`after` forward, `last`+`before` backward, 1–100 per page (default 10); `limit`/`offset` are ignored. Results are newest first. Response `paging` = `has_previous_page`, `has_next_page`, `start_cursor` and `end_cursor` (both nullable), `page_size`. Cursors last about 24 h | Generic iterator; stop with an error if `has_next_page` is true but `end_cursor` is null |
 | Filters | `status`, `currency`, `start_date`, `end_date` (`YYYY-MM-DD`, inclusive, read as UTC+2). Bad values are not rejected: unknown enums give an empty list, bad dates are silently dropped | Typed enums plus a date type, so a list can never silently come back unfiltered |
-| Rate limits | 600 req/min live and 120 req/min test, per project, plus an unspecified per-IP burst limit. 429 sends `Retry-After` in seconds | Honour `Retry-After`; otherwise exponential backoff |
+| Rate limits | 600 req/min live and 120 req/min test, per project, plus an unspecified per-IP burst limit. 429 has type `rate_limit_error` and code `rate_limit_exceeded`; over the per-minute limit it sends `Retry-After` in seconds | Honour `Retry-After`; otherwise exponential backoff |
 | Limits | 10 MB body, 30 s server timeout | Default per-attempt timeout of 30 s |
+| Error codes | The OpenAPI examples have 38 codes, and the errors page adds others, such as payment outcomes (`payment_declined`, `incorrect_pin`, `otp_expired`) and provider faults. Nine more can only come from a payment link's own page | Constants for all but those nine; `code` stays an open set, and a charge's `failure_code` may hold one |
 | Request ID | `x-request-id` on every response | Keep it on errors and response metadata |
 | Money | Integer minor units (100 = $1.00 or ZWG 1.00). Currency is `usd` or `zwg` (lowercase). Requests send `amount` as an integer; responses return `{value, currency}` | Separate request and response amount types |
 | `livemode` | A string `"true"`/`"false"`. It reflects the API environment, not the key or the object | A tolerant bool type; document that it can’t tell test objects from live ones |
@@ -65,7 +66,7 @@ The 24 endpoints fall into five categories. Collections and Disbursements carry 
 | POST | `/charges/{id}/cancel` | `Charges.Cancel` | Collect | write, idem | Valid only before confirmation |
 | GET | `/charges/{id}` | `Charges.Get` | Inspect | read |  |
 | GET | `/charges` | `Charges.List` | Inspect | read, paged | Filters: status, currency, dates |
-| POST | `/checkout/sessions` | `Checkout.Sessions.Create` | Collect | write, idem | Hosted or embedded page for all methods, cards included. Expires after 24 h by default. Saved in the background, so a `Get` straight after create can 404 for a moment |
+| POST | `/checkout/sessions` | `Checkout.Sessions.Create` | Collect | write, idem | Hosted or embedded page for all methods, cards included (live mode only). Expires after 24 h by default. Saved in the background, so a `Get` straight after create can 404 for a moment |
 | POST | `/checkout/sessions/{id}/expire` | `Checkout.Sessions.Expire` | Collect | write, idem | Returns 422 if already expired |
 | GET | `/checkout/sessions/{id}` | `Checkout.Sessions.Get` | Inspect | read | Always includes `line_items` |
 | GET | `/checkout/sessions` | `Checkout.Sessions.List` | Inspect | read, paged |  |
@@ -74,7 +75,7 @@ The 24 endpoints fall into five categories. Collections and Disbursements carry 
 
 | Method | Path | Go method | Role | Profile | Note |
 | --- | --- | --- | --- | --- | --- |
-| POST | `/refunds` | `Refunds.Create` | Refund | write, money, async, idem | Full amount only, once per charge. InnBucks can’t be refunded through the API |
+| POST | `/refunds` | `Refunds.Create` | Refund | write, money, async, idem | Full amount only, once per charge. Only EcoCash and O’mari payments can be refunded through the API |
 | GET | `/refunds/{id}` | `Refunds.Get` | Inspect | read |  |
 | GET | `/refunds` | `Refunds.List` | Inspect | read, paged |  |
 
@@ -152,7 +153,7 @@ Status lifecycle:
 | `requires_authorization` | `pending` → `succeeded` or `failed` | Provider result, sent as a webhook (order inferred, not documented) |
 | `requires_payment_method` / `requires_confirmation` | `cancelled` | `Cancel` called |
 
-While a charge is in `requires_authorization`, `payment_method_details.mobile_money` carries the step’s data. InnBucks adds `payment_code{value, qr_image (PNG data URI), app_url, expires_at}`. O’mari adds `otp{reference, sent_at}`. The OTP itself is never returned; pass `otp.reference` back as `otp_reference`. Sending an OTP before one was requested returns 422 with `param` `payment_method.mobile_money.omari.otp`. Merchant fields (`merchant_code`, `merchant_number`, `merchant_name`, `head_name`) appear only for EcoCash and OneMoney. `network` is `Econet`, `Netone`, `InnBucks` or `O'mari`. Card details (`brand`, `last4`, `exp_month`, `exp_year`, `holder`, `country`, `network`, `funding`, `issuer`, `three_d_secure`, `reference`, `customer_email`) appear only on checkout charges. Visa and Mastercard carry just `reference`, `customer_email` and `network`.
+While a charge is in `requires_authorization`, `payment_method_details.mobile_money` carries the step’s data. InnBucks adds `payment_code{value, qr_image (PNG data URI), app_url, expires_at}`. O’mari adds `otp{reference, sent_at}`. The OTP itself is never returned; pass `otp.reference` back as `otp_reference`. Sending an OTP before one was requested returns 422 with `param` `payment_method.mobile_money.omari.otp`. Merchant fields (`merchant_code`, `merchant_number`, `merchant_name`, `head_name`) appear only for EcoCash and OneMoney. They describe the line that was paid: through Payonify’s line, the names are `Payonify` and `merchant_code` and `merchant_number` are `null`. `network` is `Econet`, `Netone`, `InnBucks` or `O'mari`. Card details (`brand`, `last4`, `exp_month`, `exp_year`, `holder`, `country`, `network`, `funding`, `issuer`, `three_d_secure`, `reference`, `customer_email`) appear only on checkout charges. Visa and Mastercard carry just `reference`, `customer_email` and `network`.
 
 ### Checkout session (`cs_`)
 
@@ -163,7 +164,7 @@ While a charge is in `requires_authorization`, `payment_method_details.mobile_mo
 | **`success_url`** | URI | May contain `{CHECKOUT_SESSION_ID}`, which is replaced in the response |
 | **`cancel_url`** | URI |  |
 | **`currency`** | enum | `usd`, `zwg` |
-| `payment_method_types` | string\[\] | ≤ 8 of `ecocash`, `onemoney`, `innbucks`, `omari`, `card` (USD only), `zimswitch`. Defaults to all active methods. A method not on the account is refused |
+| `payment_method_types` | string\[\] | ≤ 8 of `ecocash`, `onemoney`, `innbucks`, `omari`, `card` (USD only), `zimswitch`. Defaults to all active methods. A method not on the account is refused. A method switched off for the project is left out silently; the request is refused only when none of the listed methods is on. Cards run only in live mode |
 | `submit_type` | enum | `pay`, `donate`, `book`; `null` in the response if omitted |
 | `customer_email`, `client_reference_id` | string |  |
 | `source` | enum | `pos`, `web`, `mobile`, `ussd` |
@@ -177,9 +178,9 @@ Each session creates a charge, whose ID is `charge_reference`; `client_secret` b
 
 ### Refund (`re_`)
 
-Params: **`charge`** (charge ID), `reason`, `metadata`. Response: `amount`, `charge`, `reason`, `status` (`processing`, `succeeded`, `failed`), `failure_code`, `failure_reason`, and `refund_details.mobile_money` or `.card`. `refund_details` is null for O’mari and InnBucks. In Relay projects, refunds draw on `available` funds.
+Params: **`charge`** (charge ID), `reason`, `metadata`. Response: `amount`, `charge`, `reason`, `status` (`processing`, `succeeded`, `failed`), `failure_code`, `failure_reason`, and `refund_details.mobile_money` or `.card`. `refund_details` is null for O’mari. In Relay projects, refunds draw on `available` funds.
 
-A refund returns everything the customer paid, fee included, so `amount.value` can exceed the charge’s amount. Only charges that collected money qualify (otherwise `charge_invalid_state`). O’mari charges must have succeeded. InnBucks returns `refund_not_supported`. A repeat returns `charge_already_refunded`. On Relay, a refund needs enough `available` funds (`insufficient_funds`), and a charge that didn’t credit the relay balance returns `no_refundable_credit`.
+A refund returns everything the customer paid, fee included, so `amount.value` can exceed the charge’s amount. Only charges that collected money qualify (otherwise `charge_invalid_state`). Only EcoCash and O’mari payments can be refunded through the API: OneMoney, InnBucks and card payments get `refund_not_supported`. O’mari charges must have succeeded. A repeat returns `charge_already_refunded`. On Relay, a refund needs enough `available` funds (`insufficient_funds`), and a charge that didn’t credit the relay balance returns `no_refundable_credit`.
 
 ### Payout (`po_`)
 
@@ -204,9 +205,17 @@ Params: exactly one of `payout` (`po_`) or `transfer` (`tr_`), plus an optional 
 | Charge, EcoCash | 771111111 / 771111112 | Succeeds in about 8 s / 30 s |
 | Charge, EcoCash | 771111113 / 771111114 | Fails in about 8 s / times out with no callback |
 | Charge, OneMoney | 713111111 / 713111112 / 713111113 | Succeeds 8 s / succeeds 30 s / fails 8 s |
-| Charge, O’mari | OTP `123456` | Documented test code; outcome not stated |
+| Charge, O’mari | Any mobile number, OTP `123456` | Succeeds |
+| Charge, O’mari | Any other OTP | `incorrect_otp`; the charge stays open |
+| Charge, O’mari | No OTP for 3 minutes | Fails with `otp_expired` |
+| Charge, O’mari | A number ending in 9999, such as 771119999 | Fails with `invalid_payment_info` |
+| Charge, InnBucks | Total ending in .13, such as 5.13 | Fails with `payment_code_expired` after about 1 minute |
+| Charge, InnBucks | Total ending in .09, such as 5.09 | Fails with `provider_unavailable` straight away |
+| Charge, InnBucks | Any other total | Succeeds in about 30 s |
 | Payout or transfer, EcoCash | 772111111 / 772111112 | Succeeds (John Doe / Jane Smith) |
 | Payout or transfer, EcoCash | 772111113 / 772111114 / 772111115 / 772111116 | Insufficient balance (Relay page: can’t receive funds) / timeout / number doesn’t exist / unregistered |
+
+The O’mari and InnBucks values are documented only. InnBucks has no test numbers: the total the customer pays, fees included, picks the result, and any mobile number works. In test mode the payment code pays itself. Cards can’t be tested, because they run only in live mode.
 
 ### Live findings (test mode, 2026-12-19)
 
@@ -279,6 +288,13 @@ Payonify sends 13 event types to your project’s webhook URL, signed with HMAC-
 
 The envelope is `{id: "evt_…", type, object: "event", created, livemode, data: {object: <resource>}}`.
 
+Payonify documents two shapes for a checkout event’s `data.object`, and no real one has been seen:
+
+- The webhooks page (read 2026-12-22) shows `status: "succeeded"`, `checkout_status: "complete"`, `paid`, `amount{value,currency}`, `payment_method`, `payment_link`, `collected_information` and `metadata`, and says it leaves out fields that are the same as for any checkout.
+- The hosted checkout guide’s handler reads `session.payment_status`, as on the API’s session object.
+
+The SDK reads both into `CheckoutSession` with the meanings `Checkout.Sessions.Get` gives: with `checkout_status`, `status` is the payment status; `amount` fills `amount_total` and `currency` when they are absent.
+
 Verification, exactly as documented:
 
 1. Read the `Payonify-Signature` header: `t=<ts>, v1=<hex>`. Split on `,`, trim spaces, then split each part on `=`.
@@ -287,7 +303,7 @@ Verification, exactly as documented:
 4. Compute HMAC-SHA256 with the `whsec_…` secret, hex-encode it, and compare to `v1` with `hmac.Equal`.
 5. Reject if `now − t/1e9` is over the tolerance (5 minutes recommended). The SDK checks both directions, `|now − t| ≤ tolerance`, because clocks drift either way (see below).
 
-**Checked live on 2026-12-19 (task 0.7)** against 6 real deliveries (5 `charge.succeeded`/`charge.failed` from the 2.4 run, plus one more `charge.failed` from a re-run):
+**Checked live on 2026-12-19** against 6 real deliveries (5 `charge.succeeded`/`charge.failed`, plus one more `charge.failed`):
 - The HMAC key is the **whole** `whsec_…` string, prefix included. Neither the part after `whsec_` nor its base64 decoding matches.
 - `t` has 19 digits, so it is nanoseconds.
 - The signed payload is `t + "." + rawBody`.
@@ -359,9 +375,11 @@ The OpenAPI file closed the schema gaps: payment-method shapes, the O’mari OTP
 - [ ] A repeat refund with a fresh key was answered once with a 2xx and twice with 422 `charge_already_refunded`. Which is intended, and does the 2xx return the existing refund? Ask team@payonify.com.
 - [ ] Why does a validation 422 sometimes send `"message":{}` instead of a string (seen 2026-12-21 on checkout create)? Ask team@payonify.com. The SDK tolerates it.
 - [ ] Why the publishable key travels with the secret on server calls, and which calls a publishable key alone may make (`client_secret` is “for the frontend”, but no client endpoint is documented).
-- [ ] `idempotency_error` and `rate_limit_error` appear on the errors page but not in the spec’s error-type enum. What status does an idempotency conflict return (the Node SDK assumes 409)?
+- [x] The rate-limit error: 429, type `rate_limit_error`, code `rate_limit_exceeded`, with `Retry-After` for the per-minute limit (rate limits page, 2026-12-22).
+- [ ] `idempotency_error` is on the errors page but not in the spec’s error-type enum. What answers a repeated key with different parameters? The idempotency page says the first response comes back; the Node SDK 0.3.0 expects a 409. Untested.
+- [ ] Which shape does a real `checkout.succeeded` or `checkout.failed` have? The webhooks page and the hosted checkout guide differ; the SDK reads both.
 - [x] The pagination examples still show `has_next_page: true` with `end_cursor: null`. Bug, or a real last-page state? **Not seen live (2026-12-21):** a last page reached through two cursors has `has_next_page: false`, `has_previous_page: true` and a non-null `end_cursor`. `All()` still guards against the documented state with `ErrBrokenCursor`.
-- [ ] Idempotency scope: per project (spec) or per API key (idempotency page)? It matters when a project rotates keys.
+- [ ] Idempotency scope: the idempotency page says a key is tied to the API key, the OpenAPI file says the project. The SDK’s docs keep the stricter one, the project. It matters when a project rotates keys.
 - [ ] Unreachable EcoCash: payouts validate returns 502 `gateway_error`, transfers validate returns 422 with type `api_error`. Which is intended?
 - [ ] Charge list filter omits `processing`. Does `processing` ever persist, or is it only in the confirm response?
 - [ ] Charge test numbers conflict: Get Started uses `7711111xx`, while the spec examples use `772111111` (the payout range).

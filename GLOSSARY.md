@@ -92,7 +92,7 @@ One priced entry in a **Checkout session**'s basket.
 _Avoid_: Product, item
 
 **Refund**:
-The return of a **Charge**'s full collected sum, fee included, to its **Customer**.
+The return of a **Charge**'s full collected sum, fee included, to its **Customer**. Only EcoCash and O'mari payments can be refunded through the API.
 _Avoid_: Reversal, chargeback, return
 
 ### Paying out money

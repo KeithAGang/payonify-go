@@ -123,9 +123,10 @@ type PaymentMethodDetails struct {
 
 // MobileMoneyDetails describes a mobile money payment. The merchant fields are EcoCash and OneMoney only.
 type MobileMoneyDetails struct {
-	Brand          string       `json:"brand"`
-	Reference      string       `json:"reference"`
-	CustomerNumber string       `json:"customer_number"`
+	Brand          string `json:"brand"`
+	Reference      string `json:"reference"`
+	CustomerNumber string `json:"customer_number"`
+	// MerchantCode and MerchantNumber are "" when the payment went through Payonify's line.
 	MerchantCode   string       `json:"merchant_code"`
 	MerchantNumber string       `json:"merchant_number"`
 	MerchantName   string       `json:"merchant_name"`

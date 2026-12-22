@@ -42,6 +42,7 @@
 //
 // # Test numbers
 //
-// The constants in this package name the phone numbers Payonify's test mode treats specially, such as
-// [EcoCashChargeSucceeds]. Use them instead of magic strings.
+// The constants in this package name the phone numbers, the O'mari code and the InnBucks totals that
+// Payonify's test mode treats specially, such as [EcoCashChargeSucceeds]. Use them instead of magic
+// values.
 package payonifytest
