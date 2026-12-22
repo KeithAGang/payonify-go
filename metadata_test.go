@@ -38,7 +38,8 @@ func TestMetadataDecodesAnyValue(t *testing.T) {
 		}
 		err := decodeJSON([]byte(`{"metadata":`+in+`}`), &out)
 		field, want, _ := decodeFailure(err)
-		if err == nil || field != "metadata" || want != "map[string]string" {
+		// Go 1.27 leaves out the field name when a type's own UnmarshalJSON fails.
+		if err == nil || (field != "metadata" && field != "") || want != "map[string]string" {
 			t.Errorf("%s: err = %v, field = %q, want = %q", in, err, field, want)
 		}
 	}
