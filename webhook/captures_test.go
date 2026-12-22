@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	payonify "github.com/keithgang/payonify-go"
+	payonify "github.com/KeithAGang/payonify-go"
 )
 
 // TestCaptures checks the real deliveries saved in ../webhooks against PAYONIFY_WEBHOOK_SECRET.

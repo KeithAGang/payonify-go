@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/keithgang/payonify-go"
-	"github.com/keithgang/payonify-go/internal/wire"
-	"github.com/keithgang/payonify-go/webhook"
+	"github.com/KeithAGang/payonify-go"
+	"github.com/KeithAGang/payonify-go/internal/wire"
+	"github.com/KeithAGang/payonify-go/webhook"
 )
 
 const testSecret = "whsec_testsecret"

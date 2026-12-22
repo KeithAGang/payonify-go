@@ -18,7 +18,7 @@ An unofficial Go SDK for the [Payonify](https://docs.payonify.com) payments API.
 You need Go 1.26 or newer.
 
 ```
-go get github.com/keithgang/payonify-go
+go get github.com/KeithAGang/payonify-go
 ```
 
 ## Before your first call
@@ -38,7 +38,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/keithgang/payonify-go"
+	"github.com/KeithAGang/payonify-go"
 )
 
 func main() {

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/keithgang/payonify-go/internal/wire"
+	"github.com/KeithAGang/payonify-go/internal/wire"
 )
 
 // signatureHeader is the header Payonify signs deliveries with (webhook.SignatureHeader).

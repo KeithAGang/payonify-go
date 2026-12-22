@@ -7,7 +7,7 @@ Read this file first in every new session. It is the single source of truth for 
 ## What this project is
 
 A zero-dependency Go SDK for the Payonify payments API (Zimbabwe: EcoCash, OneMoney, InnBucks, O'mari, cards).
-- Module `github.com/keithgang/payonify-go`, package `payonify`. Pre-release v0.
+- Module `github.com/KeithAGang/payonify-go`, package `payonify`. Pre-release v0.
 - Real money moves through it, so every line is tested.
 - Keith is the owner. He makes the decisions and the external actions; Claude does the rest.
 
@@ -111,7 +111,7 @@ This is the walk-through to give Keith at the start of a session, in this order,
 
 1. **Keith asks team@payonify.com to enable B2C** on the test project, and whether it is standard or Relay. Then re-run `scripts/live.sh` with his OK: the 10 Section 5 tests and the three B2C rows of `TestLiveAllOtherServices` stop skipping.
 2. **Every PLAN section is built and merged, and the README is written** (2026-12-22: usage, limitations, "Help wanted"). Keith's plan is to find Go developers in Zimbabwe to try the SDK and review it.
-3. **Before the first push, ask Keith** two things: whether the GitHub repo is public or private, and whether to replace his personal email in the commit history first (that changes every commit hash, including the ones in this file). The history has no real keys, no captured deliveries and no Claude attribution (scanned 2026-12-22).
+3. **The repo is public at `github.com/KeithAGang/payonify-go`** (Keith's call, 2026-12-22). Only `main` is pushed. His own email stays on the commits. The module path changed from `keithgang` to `KeithAGang` before the first push, because `keithgang` is a different GitHub account. Imports must match the capitals.
 4. **Then, before a v0.1.0 tag:** CI on Go 1.26 and 1.27, the weekly CVE routine, and the small gaps listed in the README's "Limitations". When a limitation is closed or proven live, update the README and `doc.go` too.
 
 ## Open items waiting on Keith (or on Payonify)
@@ -132,7 +132,7 @@ This is the walk-through to give Keith at the start of a session, in this order,
 - **InnBucks and O'mari** aren't enabled on Keith's test project (422 `invalid_payment_method`). There is no self-serve switch, so Keith asks team@payonify.com. Once they are enabled, re-run `scripts/live.sh`: `TestLiveInnBucks` and `TestLiveOmari` then answer SPEC's O'mari open question.
 - **`failure_code` on `Get`:** it stays empty for a failed charge, while the webhook carries it. This is a question for Payonify (SPEC open questions).
 - **Optional:** Keith can fix the WSL clock drift with `sudo hwclock -s`.
-- There is no GitHub remote yet. Once there is one, offer to add the repo to Keith's weekly CVE routine.
+- **Weekly CVE routine:** offer to add the repo to it, now that it is on GitHub.
 
 ## How we work
 
@@ -153,7 +153,7 @@ The full loop is in `docs/PLAN.md`, under "How every task runs". In short:
 
 | Topic | Decision |
 | --- | --- |
-| Module path | `github.com/keithgang/payonify-go` |
+| Module path | `github.com/KeithAGang/payonify-go` (Keith, 2026-12-22; it was `keithgang`, which isn't his GitHub login) |
 | Go floor | `go 1.26` until about May 2027. Use `encoding/json` v1 for now, kept behind `json.go` so the later move to json/v2 stays small. |
 | Runtime dependencies | None |
 | Test dependencies | Root module: standard library only. The nested module `contract/` holds the OpenAPI contract tests. Its only third-party dependency is `go.yaml.in/yaml/v3 v3.0.6`, and it requires the root module through a `replace`. |

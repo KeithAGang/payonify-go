@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/keithgang/payonify-go/webhook"
+	"github.com/KeithAGang/payonify-go/webhook"
 )
 
 const exampleSecret = "whsec_example_not_a_real_secret"

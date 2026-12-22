@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/keithgang/payonify-go"
+	"github.com/KeithAGang/payonify-go"
 )
 
 type numberCase struct {

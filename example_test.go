@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/keithgang/payonify-go"
+	"github.com/KeithAGang/payonify-go"
 )
 
 // New checks both keys before any request can go out. Load real keys from the

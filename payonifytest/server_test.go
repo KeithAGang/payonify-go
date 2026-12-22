@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/keithgang/payonify-go"
-	"github.com/keithgang/payonify-go/internal/wire"
+	"github.com/KeithAGang/payonify-go"
+	"github.com/KeithAGang/payonify-go/internal/wire"
 )
 
 var ctx = context.Background()

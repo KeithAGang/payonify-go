@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/keithgang/payonify-go/internal/wire"
+	"github.com/KeithAGang/payonify-go/internal/wire"
 )
 
 func validItem() LineItemParams { return LineItemParams{Name: "Pizza", UnitAmount: 111} }

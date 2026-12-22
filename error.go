@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/keithgang/payonify-go/internal/wire"
+	"github.com/KeithAGang/payonify-go/internal/wire"
 )
 
 // ErrorType is the API's error category. It is an open set: unknown values decode fine.

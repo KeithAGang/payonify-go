@@ -5,8 +5,8 @@ import (
 	"errors"
 	"strings"
 
-	payonify "github.com/keithgang/payonify-go"
-	"github.com/keithgang/payonify-go/internal/wire"
+	payonify "github.com/KeithAGang/payonify-go"
+	"github.com/KeithAGang/payonify-go/internal/wire"
 )
 
 // EventType is what happened. It is an open set: types this SDK doesn't know still decode.

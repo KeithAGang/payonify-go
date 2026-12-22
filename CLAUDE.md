@@ -1,7 +1,7 @@
 # payonify-go
 
 Go SDK for the Payonify payments API (Zimbabwe: EcoCash, OneMoney, InnBucks, O'mari, cards).
-Module `github.com/keithgang/payonify-go`, package `payonify`. Pre-release v0.
+Module `github.com/KeithAGang/payonify-go`, package `payonify`. Pre-release v0.
 
 ## Read first
 

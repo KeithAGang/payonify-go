@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	payonify "github.com/keithgang/payonify-go"
+	payonify "github.com/KeithAGang/payonify-go"
 )
 
 func TestChargeTypesMatchSpec(t *testing.T) {

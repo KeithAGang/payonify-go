@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/keithgang/payonify-go"
-	"github.com/keithgang/payonify-go/payonifytest"
-	"github.com/keithgang/payonify-go/webhook"
+	"github.com/KeithAGang/payonify-go"
+	"github.com/KeithAGang/payonify-go/payonifytest"
+	"github.com/KeithAGang/payonify-go/webhook"
 )
 
 func ExampleSignWebhook() {

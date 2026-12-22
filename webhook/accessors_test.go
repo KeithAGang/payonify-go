@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	payonify "github.com/keithgang/payonify-go"
+	payonify "github.com/KeithAGang/payonify-go"
 )
 
 // strictObject decodes data.object of a fixture into out, refusing unknown fields. Test-only.

@@ -1,6 +1,6 @@
 package payonify
 
-import "github.com/keithgang/payonify-go/internal/wire"
+import "github.com/KeithAGang/payonify-go/internal/wire"
 
 func decodeJSON(data []byte, v any) error { return wire.Decode(data, v) }
 

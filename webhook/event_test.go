@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	payonify "github.com/keithgang/payonify-go"
-	"github.com/keithgang/payonify-go/internal/wire"
+	payonify "github.com/KeithAGang/payonify-go"
+	"github.com/KeithAGang/payonify-go/internal/wire"
 )
 
 // signed reads a fixture and signs its exact bytes with the 3.1 test secret.

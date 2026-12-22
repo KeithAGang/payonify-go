@@ -10,8 +10,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/keithgang/payonify-go"
-	"github.com/keithgang/payonify-go/internal/wire"
+	"github.com/KeithAGang/payonify-go"
+	"github.com/KeithAGang/payonify-go/internal/wire"
 )
 
 // The fake keys Server.Client signs requests with. They pass the SDK's key checks and are not real.

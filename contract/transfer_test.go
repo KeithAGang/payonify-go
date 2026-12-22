@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	payonify "github.com/keithgang/payonify-go"
+	payonify "github.com/KeithAGang/payonify-go"
 	"go.yaml.in/yaml/v3"
 )
 

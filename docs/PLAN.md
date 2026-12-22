@@ -10,7 +10,7 @@ We go one section at a time. Each section breaks into small tasks. Every task is
 
 | Topic | Decision |
 | --- | --- |
-| Module | `github.com/keithgang/payonify-go`, package `payonify` |
+| Module | `github.com/KeithAGang/payonify-go`, package `payonify` |
 | Go floor | `go 1.26` until about May 2027. `encoding/json` v1 for now; move to json/v2 when the floor goes to 1.27. All encoding and decoding goes through one file (`internal/wire` or `json.go`) so that move stays small. |
 | Runtime deps | None (the root `go.mod` has no `require` lines) |
 | Test deps | Root module: stdlib only (`testing`, `httptest`, `testing/synctest`, fuzzing, `errors.AsType`). The YAML contract test lives in a nested module `contract/` (own `go.mod`, with a `replace ../`) that may use a YAML parser and `go-cmp`. |
@@ -113,7 +113,7 @@ Nothing gets built that no section asks for. Open behaviour questions go into SP
   - Move `.agent/CLAUDE.md` to `./CLAUDE.md` and update it: Go 1.26, module path, the nested contract module, the json/v2 migration note, the no-attribution rule.
   - Add `.gitignore` (`.env`, `coverage.out`, `*.test`) and `doc.go` (package comment).
   - Ask Keith which licence he wants.
-- **0.3 Module.** `go mod init github.com/keithgang/payonify-go`, then set `go 1.26`. `go vet`'s `stdversion` check catches any 1.27-only API, which matters because the local toolchain is 1.27.3.
+- **0.3 Module.** `go mod init github.com/KeithAGang/payonify-go`, then set `go 1.26`. `go vet`'s `stdversion` check catches any 1.27-only API, which matters because the local toolchain is 1.27.3.
 - **0.4 `scripts/check.sh`.** Runs, in order:
   - `gofmt -l`
   - `go vet ./...`
