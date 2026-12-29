@@ -1,0 +1,24 @@
+# Used by scripts/audit.sh. The default rules, plus the shape of Payonify's keys.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "payonify-key"
+description = "Payonify API key or webhook secret"
+regex = '''(?:[sp]k_(?:test|live)_|whsec_)[A-Za-z0-9+/=_-]{12,}'''
+
+# Fake values, listed by content and not by file, so a real key in a test file is still caught.
+[[allowlists]]
+description = "Leak-test markers, fake test keys, and examples from Payonify's public OpenAPI file"
+regexTarget = "match"
+regexes = [
+  '''CANARY''',
+  '''[sp]k_test_payonifytest''',
+  '''whsec_dGVzdHNlY3JldA''',
+  '''whsec_example_not_a_real_secret''',
+  '''whsec_some_other_secret''',
+  '''whsec_signed_with_another_secret''',
+  '''pk_test_\.\.\.:sk_test_\.\.\.''',
+  '''8e03978e-40d5-43e8-bc93-6894a57f9324''',
+  '''ch_qta[a-z0-9]+_secret_''',
+]
