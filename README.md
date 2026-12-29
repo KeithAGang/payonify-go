@@ -2,7 +2,7 @@
 
 An unofficial Go SDK for the [Payonify](https://docs.payonify.com) payments API. It takes payments in Zimbabwe through EcoCash, OneMoney, InnBucks, O'mari and cards, and pays out to EcoCash.
 
-> **Status: pre-release (v0), not yet tagged.** All 24 endpoints and all 13 webhook events are implemented, but several haven't been proven against the real API. Read [Limitations](#limitations) before you use this with real money. The API may change in any release before v1.0.0.
+> **Status: pre-release (v0), not yet tagged.** Written mostly by AI and [not yet fully reviewed by a person](#how-this-was-built). All 24 endpoints and all 13 webhook events are implemented, but several haven't been proven against the real API. Read [Limitations](#limitations) before you use this with real money. The API may change in any release before v1.0.0.
 
 - Charges, refunds, checkout sessions, payouts, Relay transfers and reversals
 - Webhook signature checks and typed events
@@ -281,15 +281,29 @@ Payonify documents two shapes for checkout events; the SDK reads both, and neith
 - **Redirects are never followed**, because following one could send your keys somewhere else.
 - **Plain `http://` works only for localhost, or for a mock server with test keys.** Live keys never leave over plain http.
 
+## How this was built
+
+AI wrote nearly all of the code, tests and docs here, using Anthropic's Claude. I chose what to build, made the main design decisions and approved every run against Payonify. **I haven't read every line myself, and no other person has either.** The first version took five days, from 18 to 22 December 2026. Commits don't carry an AI label, so assume AI wrote any of them.
+
+These checks are there to make up for some of that, but they don't replace a person reading the code:
+
+- [`scripts/check.sh`](scripts/check.sh) runs on every push to `main` and every pull request: tests with the race detector, `go vet`, staticcheck, dead code and known vulnerabilities.
+- [`scripts/audit.sh`](scripts/audit.sh) looks for secrets in the whole git history, and for files that don't belong.
+- Bugs are planted in the riskier changes to prove that a test catches them.
+- Parts of it have run against Payonify's test mode. [Limitations](#limitations) says which.
+
+The weak spot is that AI wrote the tests too, so the code and its tests can share the same wrong idea. [`docs/REVIEW.md`](docs/REVIEW.md) lists what a person has reviewed so far. The repeatable tasks the AI runs here are in [`.claude/skills`](.claude/skills).
+
 ## Help wanted
 
 I'm looking for Go developers, especially in Zimbabwe, to try this and review it. The most useful things you can do:
 
-1. **Run the unproven parts.** If your Payonify test project has payouts, Relay transfers, InnBucks or O'mari enabled, run the live tests and tell me what broke.
-2. **Pay a test checkout** with mobile money (cards run only in live mode), and check that the webhook decodes.
-3. **Is the retry and idempotency handling safe for real money?** Start with [`send.go`](send.go), [`response.go`](response.go) and [`transport.go`](transport.go), then check signatures in [`webhook/verify.go`](webhook/verify.go).
-4. **Is `payonify.Bool` annoying in practice?** See [Design choices](#design-choices).
-5. **Build something small with it** and tell me where the API is awkward. It's much easier to change before v1.0.0.
+1. **Read one part and tell me what's wrong with it.** Pick a row in [`docs/REVIEW.md`](docs/REVIEW.md); the riskiest come first.
+2. **Run the unproven parts.** If your Payonify test project has payouts, Relay transfers, InnBucks or O'mari enabled, run the live tests and tell me what broke.
+3. **Pay a test checkout** with mobile money (cards run only in live mode), and check that the webhook decodes.
+4. **Is the retry and idempotency handling safe for real money?** Start with [`send.go`](send.go), [`response.go`](response.go) and [`transport.go`](transport.go), then check signatures in [`webhook/verify.go`](webhook/verify.go).
+5. **Is `payonify.Bool` annoying in practice?** See [Design choices](#design-choices).
+6. **Build something small with it** and tell me where the API is awkward. It's much easier to change before v1.0.0.
 
 **Never put keys, webhook secrets or customer details in an issue or a pull request.**
 
@@ -298,6 +312,8 @@ To run the checks (no Payonify account needed, but it downloads tools):
 ```
 scripts/check.sh
 ```
+
+You can use AI for your changes too: say so in the pull request, and read what you send.
 
 To run the live tests, put `PAYONIFY_TEST_PK` and `PAYONIFY_TEST_SK` in a `.env` file, set a webhook URL on the project, then run the script below. It creates real test-mode charges and refunds, and refuses live keys.
 

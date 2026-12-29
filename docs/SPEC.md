@@ -48,6 +48,7 @@ Every request goes to `https://api.payonify.com/v1` over HTTP Basic auth, with t
 | Filters | `status`, `currency`, `start_date`, `end_date` (`YYYY-MM-DD`, inclusive, read as UTC+2). Bad values are not rejected: unknown enums give an empty list, bad dates are silently dropped | Typed enums plus a date type, so a list can never silently come back unfiltered |
 | Rate limits | 600 req/min live and 120 req/min test, per project, plus an unspecified per-IP burst limit. 429 has type `rate_limit_error` and code `rate_limit_exceeded`; over the per-minute limit it sends `Retry-After` in seconds | Honour `Retry-After`; otherwise exponential backoff |
 | Limits | 10 MB body, 30 s server timeout | Default per-attempt timeout of 30 s |
+| Not found | A missing charge, refund, checkout session or payout gives `resource_missing`; a missing transfer or reversal gives `not_found`. An ID with the wrong prefix gets a generic 422 | `IsNotFound` covers both codes; IDs are checked before sending |
 | Error codes | The OpenAPI examples have 38 codes, and the errors page adds others, such as payment outcomes (`payment_declined`, `incorrect_pin`, `otp_expired`) and provider faults. Nine more can only come from a payment link's own page | Constants for all but those nine; `code` stays an open set, and a charge's `failure_code` may hold one |
 | Request ID | `x-request-id` on every response | Keep it on errors and response metadata |
 | Money | Integer minor units (100 = $1.00 or ZWG 1.00). Currency is `usd` or `zwg` (lowercase). Requests send `amount` as an integer; responses return `{value, currency}` | Separate request and response amount types |
@@ -231,9 +232,9 @@ From the first run of the 2.4 suite (`scripts/live.sh`):
 - **Providers.** InnBucks and O'mari return 422 `invalid_payment_method` on the test project, so their flows are untested. Neither the spec nor the dashboard shows a self-serve switch; the error says "isn't available on your account yet", and approvals go through team@payonify.com.
 - **Webhooks.** Five deliveries arrived (4 `charge.succeeded`, 1 `charge.failed`), each with a `Payonify-Signature` header. The envelope keys are `id`, `object`, `type`, `created`, `livemode` and `data`.
 
-### Live findings, Section 4 (test mode, 2026-12-21)
+### Live findings: refunds and checkout (test mode, 2026-12-21)
 
-From the Section 4 run of `scripts/live.sh`: 21 tests passed, and InnBucks and O'mari were skipped (still not enabled).
+From `scripts/live.sh`: 21 tests passed, and InnBucks and O'mari were skipped (still not enabled).
 
 - **Refunds.**
   - A refund of a 100 USD-cent EcoCash charge came back as **102**: what the customer paid, fee included.
@@ -252,11 +253,11 @@ From the Section 4 run of `scripts/live.sh`: 21 tests passed, and InnBucks and O
 - **A validation 422 can carry `"message":{}`, an object instead of a string.** Example: a checkout create with a 1-character line-item name got `{"error":{"code":"parameter_invalid","message":{},"type":"invalid_request_error","param":"line_items",…}}`. The SDK first treated that body as unreadable and lost the code. It now decodes a non-string `message` as `""`, so `IsCode` and `IsInvalidParam` still work.
 - **Array params aren't indexed.** In the same 422, `param` was just `line_items`, not `line_items[1].name`. The SDK's own validation, which runs first, names the item (`line_items[1].name`).
 
-### Live findings, Section 5 (test mode, 2026-12-21)
+### Live findings: payouts, transfers and reversals (test mode, 2026-12-21)
 
 - **B2C isn't enabled on the test project.** Every payout, transfer and reversal call was refused with 403 `payment_type_not_allowed` at `payment_type`: "This project is not authorized for B2C (Business to Customer) transactions."
   - That includes the read-only `GET /transfers/balance` and `GET /reversals/{id}`.
-  - So the project kind (standard or Relay) can't be told, and **none of the Section 5 calls is proven live yet**. The 10 Section 5 live tests skip with a note.
+  - So the project kind (standard or Relay) can't be told, and **none of these calls is proven live yet**. Their 10 live tests skip with a note.
   - Ask team@payonify.com to enable B2C, then re-run `scripts/live.sh`.
 - **A repeat refund isn't always refused.** With the first refund still `processing`, a second `Refunds.Create` for the same charge with a fresh key was answered:
   - with a 2xx in one run;
@@ -265,7 +266,7 @@ From the Section 4 run of `scripts/live.sh`: 21 tests passed, and InnBucks and O
   A read-only list afterwards showed exactly one refund per charge, so no second refund was made. The `Refunds.Create` doc now says not to treat a 2xx on a repeat as a new refund. `TestLiveRefundTwice` fails only if a different refund ID comes back.
 - **Captures:** 26 of 26 real deliveries verify (17 `charge.succeeded`, 4 `charge.failed`, 5 `refund.succeeded`).
 
-### Live findings, Section 6 (test mode, 2026-12-21)
+### Live findings: paging (test mode, 2026-12-21)
 
 The three read-only `All()` tests ran filtered to charges created up to yesterday (UTC+2).
 - **`All()` follows cursors correctly.** At 2 per page it gave the same 6 charges, in the same order, as one `List` page of 6.
@@ -313,56 +314,6 @@ Verification, exactly as documented:
 **No schema in the OpenAPI file.** `api/openapi.yaml` describes webhooks only in prose; it has no event or envelope schema. The SDK’s `Event` type is checked against hand-written fixtures and the 6 real captures instead. All 6 captured `data.object` values decode strictly into `Charge` (2026-12-20). In both the envelope and the object, `created` is Unix seconds (10 digits), unlike the signature’s nanosecond `t`. `livemode` is the string `"false"`, and the object’s `payment_method` is a string (`"mobile_money"`).
 
 Delivery: you must return a 2xx within **3 s**. A 4xx is never retried, including the 400 you return for a bad signature. 3xx, 5xx, timeouts and connection failures are retried, for up to 10 attempts over about 20 minutes, each with a fresh `t`. Duplicates happen, so deduplicate on event `id`. Webhooks don’t count toward the rate limit.
-
-## Go SDK: thoughts and suggestions
-
-We recommend one package with no dependencies, one service per resource, and two things the Node SDK lacks: built-in webhook verification and safe auto-pagination. Go 1.23+ so lists can return `iter.Seq2`.
-
-```
-payonify-go/
-  client.go        Client, New(pk, sk, ...Option), options
-  transport.go     do(): auth, JSON, idempotency, retries, request ID
-  error.go         *Error, error codes as consts, helpers
-  types.go         Currency, Amount, Bool (livemode), Date, Metadata
-  list.go          generic List[T], Page, iterator
-  charge.go  checkout.go  refund.go
-  payout.go  transfer.go  reversal.go
-  webhook/         Verify, ConstructEvent, typed Event
-  payonifytest/    test numbers, fake server for users' tests
-```
-
-| Decision | Choice | Why |
-| --- | --- | --- |
-| Client | `payonify.New(pk, sk, opts...)` with `c.Charges.Create(ctx, &ChargeParams{...})` | Mirrors the Node SDK’s resource layout, so the docs map 1:1 |
-| HTTP | Accept a caller `*http.Client`; default 30 s per attempt | Matches the server’s 30 s timeout; lets users plug in proxies and tracing |
-| Idempotency | Auto-generate a UUIDv4 (`crypto/rand`) for every POST; `WithIdempotencyKey` overrides it; the same key is reused on every retry | Makes POST retries safe. Keys never expire, so never reuse one across distinct operations |
-| Retries | Default 2. GETs: always. POSTs: always, since they always carry a key. Retry on network errors, 429, 500, 502, 503, 504. Honour `Retry-After`; otherwise backoff 1 s, 2 s, 4 s with jitter | The docs’ advice plus the Node SDK’s policy |
-| Errors | One `*payonify.Error{HTTPStatus, Type, Code, Message, Param, DocURL, RequestID}`. Code consts such as `ErrCodeInsufficientFunds`. `errors.As` plus `IsCode(err, code)` | Go favours one inspectable type over a class hierarchy |
-| Money | Request `Amount int64` + `Currency`; response `Amount{Value int64; Currency}`. No floats anywhere | The API is asymmetric; hiding it would mislead |
-| Enums | Typed string consts per resource status; unknown values decode without error | The docs’ enums disagree across pages, so new values must not break decoding |
-| `livemode` | `Bool` type that unmarshals `"true"`, `true`, `"false"` and `false` | Documented as a string; the webhook examples agree |
-| Optional fields | Request structs use `omitempty`. Nullable response strings are plain `string` (`null` decodes to `""`); pointers only where absence means something, such as `cancelled_at` (`*Timestamp`) and nested objects | Settled 2026-12-19: for these strings null and empty mean the same, and pointers make every read clumsy |
-| Payment method | `PaymentMethod{MobileMoney: &MobileMoney{EcoCash: &Wallet{MobileNumber}}}` plus helpers like `payonify.EcoCash("772111111")` | Nested shape from the docs; the helpers keep call sites short |
-| Client-side checks | Validate before sending: date format, page size 1–100, metadata ≤ 5 keys, description/descriptor lengths, reversal exactly-one-of, `first` xor `last` | The API answers bad filter values with 200 and an empty list (seen live), so a typo reads as "no charges" |
-| Dates | `List` params take `time.Time` and format it as `YYYY-MM-DD` in Africa/Harare (fixed UTC+2) | The docs read filter dates as UTC+2 |
-| Pagination | `Charges.List` returns one page; `Charges.All(ctx, params)` returns `iter.Seq2[*Charge, error]`. Stop with `ErrBrokenCursor` if `has_next_page` is true but `end_cursor` is null | The docs’ own examples show that state; following it naively would loop forever |
-| Path IDs | `url.PathEscape` and an empty-ID check; `Transfers.Get` rejects `"balance"` | Avoids hitting the balance route by accident |
-| Webhooks | Built in Section 3 (2026-12-20): `webhook.Verify(body, header, secret, opts...)` and `webhook.ConstructEvent(...)` returning `*Event`; `ev.Charge()`, `ev.Refund()`, `ev.CheckoutSession()`, `ev.Payout()`, `ev.Transfer()` and `ev.Reversal()` decode `data.object`; `ev.RawObject()` covers any other type. Tolerance is `WithTolerance`, 1 s to 1 h, default 5 min, and can’t be switched off | Encodes the nanosecond timestamp and raw-body rules once, correctly |
-| Response metadata | Every result exposes `LastResponse` with the status, headers and `x-request-id` | Support asks for the request ID |
-| Testing | `httptest` fixtures copied from the doc examples, a table test per endpoint, an opt-in integration suite gated on `PAYONIFY_TEST_SK` | Runs offline in CI; live tests use only test keys |
-| Versioning | Start at v0.1.0, module `github.com/<you>/payonify-go`, document that minor releases may break before 1.0 | Same policy as the official SDKs |
-
-The OpenAPI file adds these:
-
-- **Spec in the repo.** Keep it at `api/openapi.yaml` and use it to drive contract tests: every schema field must exist on the matching Go struct. Write the types by hand anyway, since 3.1’s `type: [string, "null"]` unions produce poor generated Go.
-- **Provider helpers.** `EcoCash(n)`, `OneMoney(n)`, `InnBucks()` / `InnBucksWithNumber(n)`, `Omari(n)` and `OmariOTP(otp, ref)` build `PaymentMethod` values, so callers never hand-nest maps.
-- **Phone normalisation.** `payonify.LocalNumber("+263 77 211 1111")` returns `"772111111"`, because charges want the local form and payouts accept all three forms.
-- **Read-after-create.** `Checkout.Sessions.Get` retries a 404 for up to about 2 s when the session was created by this client moments earlier. Anywhere else, a 404 is final.
-- **ID checks.** Reject IDs whose prefix doesn’t match the resource (`ch_`, `cs_`, `re_`, `po_`, `tr_`, `rev_`) before sending. The server answers a wrong prefix with a generic 422.
-- **Error codes as an open set.** Two codes cover the same not-found case: `resource_missing` on charges, refunds, checkout and payouts, and `not_found` on transfers and reversals. List validation uses `parameter_invalid` or `invalid_param`. Provide `payonify.IsNotFound(err)` and `IsInvalidParam(err)` rather than making callers match strings.
-- **Status codes.** Accept any 2xx: creates return 200 for charges, refunds and checkout, and 201 for payouts, transfers and reversals.
-
-Build order: transport + errors + types → charges (the full lifecycle) → webhook → refunds and checkout → payouts, transfers, reversals → iterators → `payonifytest`.
 
 ## Open questions
 
