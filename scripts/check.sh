@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 
 STATICCHECK_VERSION=v0.8.2
 GOVULNCHECK_VERSION=v1.11.0
+DEADCODE_VERSION=v0.54.0
 
 export GOTOOLCHAIN=${CHECK_GO:-go1.26.12}
 got=$(go env GOVERSION)
@@ -50,6 +51,15 @@ module_checks() {
 
 module_checks .
 module_checks contract
+
+# Dead code: private code that only tests use, then anything no test or program reaches.
+echo "==> dead code"
+go run "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}" -tests=false -checks U1000 ./...
+dead=$(go run "golang.org/x/tools/cmd/deadcode@${DEADCODE_VERSION}" -test ./...)
+if [ -n "$dead" ]; then
+  echo "$dead" >&2
+  exit 1
+fi
 
 for dir in . contract; do
   echo "==> govulncheck ($dir)"
